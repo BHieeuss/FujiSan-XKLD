@@ -78,6 +78,292 @@ function admin_student_profiles_save_file(array $profiles): void
     admin_write_json_file(admin_student_profiles_file_path(), array_values($profiles));
 }
 
+function admin_student_safe_datetime(?string $value, ?string $fallback = null): ?string
+{
+    $raw = trim((string) $value);
+    if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+        return $fallback;
+    }
+
+    try {
+        $dt = new DateTimeImmutable($raw);
+        return $dt->setTimezone(new DateTimeZone('Asia/Ho_Chi_Minh'))->format('Y-m-d H:i:s');
+    } catch (Throwable) {
+        return $fallback;
+    }
+}
+
+function admin_student_safe_status(?string $status): string
+{
+    $st = trim((string) $status);
+    $valid = ['tiep_nhan', 'dang_xu_ly', 'hoan_tat', 'tam_dung', 'trash'];
+    return in_array($st, $valid, true) ? $st : 'tiep_nhan';
+}
+
+function admin_student_profiles_table_columns(PDO $database): array
+{
+    static $cache = null;
+    if (is_array($cache)) {
+        return $cache;
+    }
+
+    $cols = [];
+    try {
+        $stmt = $database->query('SHOW COLUMNS FROM student_profiles');
+        if ($stmt) {
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $field = strtolower((string) ($row['Field'] ?? ''));
+                if ($field !== '') {
+                    $cols[$field] = true;
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('[student_profiles SHOW COLUMNS error] ' . $e->getMessage());
+    }
+
+    $cache = $cols;
+    return $cols;
+}
+
+function admin_student_profiles_db_upsert(PDO $database, array $profile): void
+{
+    $now = date('Y-m-d H:i:s');
+    $createdAt = admin_student_safe_datetime((string) ($profile['createdAt'] ?? ''), $now) ?? $now;
+    $updatedAt = admin_student_safe_datetime((string) ($profile['updatedAt'] ?? ''), $now) ?? $now;
+    $submittedAt = !empty($profile['submittedAt'])
+        ? admin_student_safe_datetime((string) $profile['submittedAt'], $createdAt)
+        : $createdAt;
+    $deletedAt = !empty($profile['deletedAt'])
+        ? admin_student_safe_datetime((string) $profile['deletedAt'], null)
+        : null;
+
+    $dataValue = $profile['data'] ?? [];
+    $dataJson = is_string($dataValue)
+        ? $dataValue
+        : (json_encode($dataValue, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}');
+
+    $allValues = [
+        'id'                  => mb_substr(trim((string) ($profile['id'] ?? '')), 0, 36),
+        'student_code'        => mb_substr(trim((string) ($profile['studentCode'] ?? '')), 0, 32),
+        'full_name'           => mb_substr(trim((string) ($profile['fullName'] ?? '')), 0, 120),
+        'birth_date'          => mb_substr(trim((string) ($profile['birthDate'] ?? '')), 0, 20),
+        'phone'               => mb_substr(trim((string) ($profile['phone'] ?? '')), 0, 30),
+        'id_number'           => mb_substr(trim((string) ($profile['idNumber'] ?? '')), 0, 30),
+        'address'             => (string) ($profile['address'] ?? ''),
+        'data_json'           => $dataJson,
+        'status'              => mb_substr(admin_student_safe_status((string) ($profile['status'] ?? 'tiep_nhan')), 0, 32),
+        'progress_percent'    => (int) ($profile['progressPercent'] ?? 45),
+        'registration_code'   => mb_substr(trim((string) ($profile['registrationCode'] ?? '')), 0, 32),
+        'assigned_to'         => mb_substr(trim((string) ($profile['assignedTo'] ?? '')), 0, 64),
+        'assigned_staff_name' => mb_substr(trim((string) ($profile['assignedStaffName'] ?? '')), 0, 120),
+        'notes'               => (string) ($profile['notes'] ?? ''),
+        'deleted_at'          => $deletedAt,
+        'previous_status'     => !empty($profile['previousStatus']) ? mb_substr((string) $profile['previousStatus'], 0, 32) : null,
+        'submitted_at'        => $submittedAt,
+        'created_at'          => $createdAt,
+        'updated_at'          => $updatedAt,
+    ];
+
+    $existingCols = admin_student_profiles_table_columns($database);
+    if (empty($existingCols)) {
+        // Fallback tối giản với các cột gốc của bảng student_profiles
+        $existingCols = [
+            'id' => true, 'student_code' => true, 'full_name' => true, 'birth_date' => true,
+            'phone' => true, 'id_number' => true, 'address' => true, 'data_json' => true,
+            'status' => true, 'created_at' => true, 'updated_at' => true,
+        ];
+    }
+
+    $cols = [];
+    $params = [];
+    $bindValues = [];
+    $updateClauses = [];
+
+    foreach ($allValues as $col => $val) {
+        if (!isset($existingCols[$col])) {
+            continue;
+        }
+        $cols[] = $col;
+        $params[] = ':' . $col;
+        $bindValues[$col] = $val;
+        if ($col !== 'id' && $col !== 'created_at') {
+            $updateClauses[] = "{$col} = VALUES({$col})";
+        }
+    }
+
+    if (empty($cols)) {
+        return;
+    }
+
+    $sql = 'INSERT INTO student_profiles (' . implode(', ', $cols) . ') VALUES (' . implode(', ', $params) . ')'
+        . (!empty($updateClauses) ? ' ON DUPLICATE KEY UPDATE ' . implode(', ', $updateClauses) : '');
+
+    $stmt = $database->prepare($sql);
+    $stmt->execute($bindValues);
+}
+
+/**
+ * Tự động đối soát và đồng bộ các mã đăng ký học viên đã gửi (submitted/used)
+ * nhưng chưa có bản ghi tương ứng trong danh sách hồ sơ học viên (cả hoạt động lẫn thùng rác).
+ */
+function admin_student_profiles_reconcile_submitted_codes(array &$jsonProfiles, ?PDO $database): bool
+{
+    $codesPath = admin_storage_directory() . DIRECTORY_SEPARATOR . 'student-registration-codes.json';
+    if (!is_file($codesPath)) {
+        return false;
+    }
+
+    $rawCodes = @file_get_contents($codesPath);
+    $codes = $rawCodes !== false ? json_decode($rawCodes, true) : null;
+    if (!is_array($codes) || empty($codes)) {
+        return false;
+    }
+
+    // Tạo bảng tra cứu tất cả hồ sơ đang tồn tại (cả hoạt động và trong thùng rác) để tránh ghi trùng hoặc phục sinh hồ sơ đã xóa
+    $knownById = [];
+    $knownByCode = [];
+    $knownByRegCode = [];
+
+    foreach ($jsonProfiles as $p) {
+        $pId = (string) ($p['id'] ?? '');
+        $pCode = (string) ($p['studentCode'] ?? '');
+        $pReg = (string) ($p['registrationCode'] ?? '');
+        if ($pId !== '') $knownById[$pId] = true;
+        if ($pCode !== '') $knownByCode[$pCode] = true;
+        if ($pReg !== '') $knownByRegCode[$pReg] = true;
+    }
+
+    if ($database !== null) {
+        try {
+            $cols = admin_student_profiles_table_columns($database);
+            $selectParts = ['id', 'student_code'];
+            if (isset($cols['registration_code'])) {
+                $selectParts[] = 'registration_code';
+            }
+            $stmt = $database->query('SELECT ' . implode(', ', $selectParts) . ' FROM student_profiles');
+            if ($stmt) {
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $rId = (string) ($row['id'] ?? '');
+                    $rCode = (string) ($row['student_code'] ?? '');
+                    $rReg = (string) ($row['registration_code'] ?? '');
+                    if ($rId !== '') $knownById[$rId] = true;
+                    if ($rCode !== '') $knownByCode[$rCode] = true;
+                    if ($rReg !== '') $knownByRegCode[$rReg] = true;
+                }
+            }
+        } catch (Throwable) {}
+    }
+
+    $profilesChanged = false;
+    $codesChanged = false;
+
+    foreach ($codes as &$c) {
+        $cStatus = (string) ($c['status'] ?? '');
+        $cProg = (string) ($c['progressStatus'] ?? '');
+        if ($cStatus !== 'used' && $cProg !== 'submitted') {
+            continue;
+        }
+
+        // Bỏ qua mã mẫu mặc định nếu chưa từng có dữ liệu nộp thực tế
+        $codeRecordId = (string) ($c['id'] ?? '');
+        if (str_starts_with($codeRecordId, 'src-sample-') && empty($c['draftData'])) {
+            continue;
+        }
+
+        $linkedId = trim((string) ($c['studentId'] ?? ''));
+        $linkedCode = trim((string) ($c['studentCode'] ?? ''));
+        $regCode = trim((string) ($c['code'] ?? ''));
+
+        if (
+            ($linkedId !== '' && isset($knownById[$linkedId])) ||
+            ($linkedCode !== '' && isset($knownByCode[$linkedCode])) ||
+            ($regCode !== '' && isset($knownByRegCode[$regCode]))
+        ) {
+            continue;
+        }
+
+        // Phát hiện hồ sơ đã gửi qua mã đăng ký nhưng chưa được đồng bộ sang quản lý hồ sơ học viên -> Tự động khôi phục
+        $draft = is_array($c['draftData'] ?? null) ? $c['draftData'] : [];
+        $newId = $linkedId !== '' ? $linkedId : admin_student_profile_generate_id();
+        $newStudentCode = $linkedCode !== '' ? $linkedCode : admin_student_profile_generate_code();
+        $now = date('Y-m-d H:i:s');
+        $submittedAt = admin_student_safe_datetime((string) ($c['submittedAt'] ?? $c['usedAt'] ?? $c['updatedAt'] ?? ''), $now) ?? $now;
+        $createdAt = admin_student_safe_datetime((string) ($c['createdAt'] ?? ''), $submittedAt) ?? $submittedAt;
+
+        $fullName = trim((string) ($draft['fullName'] ?? $c['studentName'] ?? 'Học viên VieJap'));
+        $phone = trim((string) ($draft['phone'] ?? $c['phone'] ?? ''));
+        $idNumber = trim((string) ($draft['idNumber'] ?? ''));
+        $birthDate = trim((string) ($draft['birthDate'] ?? ''));
+        $address = trim((string) ($draft['address'] ?? ''));
+
+        if ($fullName !== '' && empty($draft['fullName'])) $draft['fullName'] = $fullName;
+        if ($phone !== '' && empty($draft['phone'])) $draft['phone'] = $phone;
+
+        $recoveredProfile = [
+            'id' => $newId,
+            'studentCode' => $newStudentCode,
+            'registrationCode' => $regCode,
+            'registrationCodeId' => $codeRecordId,
+            'fullName' => $fullName,
+            'birthDate' => $birthDate,
+            'phone' => $phone,
+            'idNumber' => $idNumber,
+            'address' => $address,
+            'status' => 'tiep_nhan',
+            'progressPercent' => (int) ($c['progressPercent'] ?? 45),
+            'assignedTo' => (string) ($c['assignedTo'] ?? ''),
+            'assignedStaffName' => (string) ($c['assignedStaffName'] ?? ''),
+            'notes' => (string) ($c['notes'] ?? ''),
+            'submittedAt' => $submittedAt,
+            'createdAt' => $submittedAt,
+            'updatedAt' => $submittedAt,
+            'deletedAt' => null,
+            'previousStatus' => null,
+            'files' => [],
+            'data' => $draft,
+            'auditLogs' => [
+                [
+                    'id' => admin_student_profile_generate_id(),
+                    'action' => 'reconciled_from_code',
+                    'actor' => $fullName,
+                    'details' => "Hệ thống tự động đồng bộ hồ sơ đã nộp qua mã đăng ký {$regCode}.",
+                    'createdAt' => $submittedAt,
+                ],
+            ],
+        ];
+
+        $jsonProfiles[] = $recoveredProfile;
+        $knownById[$newId] = true;
+        $knownByCode[$newStudentCode] = true;
+        if ($regCode !== '') $knownByRegCode[$regCode] = true;
+        $profilesChanged = true;
+
+        if ($linkedId !== $newId || $linkedCode !== $newStudentCode) {
+            $c['studentId'] = $newId;
+            $c['studentCode'] = $newStudentCode;
+            $codesChanged = true;
+        }
+
+        if ($database !== null) {
+            try {
+                admin_student_profiles_db_upsert($database, $recoveredProfile);
+            } catch (Throwable $e) {
+                error_log('[Reconcile code -> DB error] ' . $e->getMessage());
+            }
+        }
+    }
+    unset($c);
+
+    if ($codesChanged) {
+        try {
+            admin_write_json_file($codesPath, array_values($codes));
+        } catch (Throwable) {}
+    }
+
+    return $profilesChanged;
+}
+
 function admin_student_profiles_purge_expired_trash(): int
 {
     $now = time();
@@ -156,21 +442,103 @@ function admin_student_profiles_purge_expired_trash(): int
 function admin_student_profiles_trash_count(): int
 {
     $database = admin_student_profiles_database();
+    $seenTrash = [];
+
     if ($database !== null) {
         try {
-            $stmt = $database->query("SELECT COUNT(*) FROM student_profiles WHERE status = 'trash'");
-            return (int) ($stmt ? $stmt->fetchColumn() : 0);
+            $stmt = $database->query("SELECT id FROM student_profiles WHERE status = 'trash'");
+            if ($stmt) {
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $seenTrash[(string) $row['id']] = true;
+                }
+            }
         } catch (Throwable) {}
     }
 
     $profiles = admin_student_profiles_load_file();
-    $count = 0;
     foreach ($profiles as $p) {
+        $id = (string) ($p['id'] ?? '');
+        if ($id === '') continue;
         if (($p['status'] ?? '') === 'trash') {
-            $count++;
+            $seenTrash[$id] = true;
+        } elseif (isset($seenTrash[$id])) {
+            // Nếu bản JSON mới hơn cho thấy đã khôi phục từ thùng rác -> không tính là đang ở thùng rác
+            unset($seenTrash[$id]);
         }
     }
-    return $count;
+    return count($seenTrash);
+}
+
+function admin_student_profile_matches_filters(array $p, string $status, string $search, string $fromDate, string $toDate): bool
+{
+    $pStatus = admin_student_safe_status((string) ($p['status'] ?? 'tiep_nhan'));
+
+    if ($status === 'trash') {
+        if ($pStatus !== 'trash') return false;
+    } else {
+        if ($pStatus === 'trash') return false;
+        if ($status !== '' && $status !== 'all' && $pStatus !== $status) {
+            return false;
+        }
+    }
+
+    if ($search !== '') {
+        $matched = mb_stripos((string) ($p['fullName'] ?? ''), $search) !== false
+            || mb_stripos((string) ($p['phone'] ?? ''), $search) !== false
+            || mb_stripos((string) ($p['studentCode'] ?? ''), $search) !== false
+            || mb_stripos((string) ($p['idNumber'] ?? ''), $search) !== false
+            || mb_stripos((string) ($p['registrationCode'] ?? ''), $search) !== false;
+        if (!$matched) return false;
+    }
+
+    $createdAt = admin_student_safe_datetime((string) ($p['submittedAt'] ?? $p['createdAt'] ?? ''), '') ?? '';
+    if ($fromDate !== '' && substr($createdAt, 0, 10) < $fromDate) {
+        return false;
+    }
+    if ($toDate !== '' && substr($createdAt, 0, 10) > $toDate) {
+        return false;
+    }
+
+    return true;
+}
+
+function admin_student_profile_format_summary(array $p): array
+{
+    $now = date('Y-m-d H:i:s');
+    $createdAt = admin_student_safe_datetime((string) ($p['createdAt'] ?? ''), $now) ?? $now;
+    $updatedAt = admin_student_safe_datetime((string) ($p['updatedAt'] ?? ''), $createdAt) ?? $createdAt;
+    $submittedAt = admin_student_safe_datetime((string) ($p['submittedAt'] ?? ''), $createdAt) ?? $createdAt;
+    $deletedAt = !empty($p['deletedAt']) ? admin_student_safe_datetime((string) $p['deletedAt'], null) : null;
+    $daysRemaining = $deletedAt !== null ? max(0, 30 - (int) floor((time() - strtotime($deletedAt)) / 86400)) : null;
+
+    return [
+        'id' => (string) ($p['id'] ?? ''),
+        'studentCode' => (string) ($p['studentCode'] ?? ''),
+        'fullName' => (string) ($p['fullName'] ?? ''),
+        'birthDate' => (string) ($p['birthDate'] ?? ''),
+        'phone' => (string) ($p['phone'] ?? ''),
+        'idNumber' => (string) ($p['idNumber'] ?? ''),
+        'address' => (string) ($p['address'] ?? ''),
+        'status' => admin_student_safe_status((string) ($p['status'] ?? 'tiep_nhan')),
+        'progressPercent' => isset($p['progressPercent']) ? (int) $p['progressPercent'] : 45,
+        'registrationCode' => (string) ($p['registrationCode'] ?? ''),
+        'assignedTo' => (string) ($p['assignedTo'] ?? ''),
+        'assignedStaffName' => (string) ($p['assignedStaffName'] ?? ''),
+        'deletedAt' => $deletedAt,
+        'previousStatus' => !empty($p['previousStatus']) ? (string) $p['previousStatus'] : null,
+        'daysRemaining' => $daysRemaining,
+        'submittedAt' => $submittedAt,
+        'createdAt' => $createdAt,
+        'updatedAt' => $updatedAt,
+        'files' => array_map(static fn($f) => [
+            'id' => (string) ($f['id'] ?? ''),
+            'fileType' => (string) ($f['fileType'] ?? 'document'),
+            'version' => (int) ($f['version'] ?? 1),
+            'fileName' => (string) ($f['fileName'] ?? ''),
+            'fileSize' => (int) ($f['fileSize'] ?? 0),
+            'createdAt' => admin_student_safe_datetime((string) ($f['createdAt'] ?? ''), $createdAt) ?? $createdAt,
+        ], $p['files'] ?? []),
+    ];
 }
 
 function admin_student_profiles_list(array $filters = []): array
@@ -185,25 +553,51 @@ function admin_student_profiles_list(array $filters = []): array
     $sort = strtolower(trim((string) ($filters['sort'] ?? 'newest')));
 
     $database = admin_student_profiles_database();
+
+    // 2. Nạp danh sách JSON và tự động đối soát khôi phục nếu có mã đăng ký đã nộp chưa xuất hiện trong hồ sơ
+    $jsonProfiles = admin_student_profiles_load_file();
+    if (admin_student_profiles_reconcile_submitted_codes($jsonProfiles, $database)) {
+        try {
+            admin_student_profiles_save_file($jsonProfiles);
+        } catch (Throwable $e) {
+            error_log('[admin_student_profiles_list save reconciled error]: ' . $e->getMessage());
+        }
+    }
+
+    $jsonById = [];
+    $jsonByCode = [];
+    foreach ($jsonProfiles as $jp) {
+        $jId = (string) ($jp['id'] ?? '');
+        $jCode = (string) ($jp['studentCode'] ?? '');
+        if ($jId !== '') $jsonById[$jId] = $jp;
+        if ($jCode !== '') $jsonByCode[$jCode] = $jp;
+    }
+
     $dbProfilesMap = [];
     $results = [];
 
     if ($database !== null) {
         try {
+            $cols = admin_student_profiles_table_columns($database);
+            $hasCol = static fn(string $col): bool => empty($cols) || isset($cols[$col]);
+
             $conditions = [];
             $params = [];
 
             if ($search !== '') {
-                $conditions[] = '(full_name LIKE :s1 OR phone LIKE :s2 OR student_code LIKE :s3 OR id_number LIKE :s4 OR registration_code LIKE :s5)';
+                $searchConds = ['full_name LIKE :s1', 'phone LIKE :s2', 'student_code LIKE :s3', 'id_number LIKE :s4'];
                 $searchWildcard = '%' . $search . '%';
                 $params['s1'] = $searchWildcard;
                 $params['s2'] = $searchWildcard;
                 $params['s3'] = $searchWildcard;
                 $params['s4'] = $searchWildcard;
-                $params['s5'] = $searchWildcard;
+                if ($hasCol('registration_code')) {
+                    $searchConds[] = 'registration_code LIKE :s5';
+                    $params['s5'] = $searchWildcard;
+                }
+                $conditions[] = '(' . implode(' OR ', $searchConds) . ')';
             }
 
-            // Lọc theo thùng rác hoặc trạng thái thông thường
             if ($status === 'trash') {
                 $conditions[] = "status = 'trash'";
             } else {
@@ -224,38 +618,78 @@ function admin_student_profiles_list(array $filters = []): array
                 $params['to_date'] = $toDate . ' 23:59:59';
             }
 
-            $sql = 'SELECT id, student_code, full_name, birth_date, phone, id_number, address, status, progress_percent, registration_code, assigned_to, assigned_staff_name, deleted_at, previous_status, created_at, updated_at FROM student_profiles';
+            $selectFields = [
+                'id', 'student_code', 'full_name', 'birth_date', 'phone', 'id_number', 'address', 'status',
+                'created_at', 'updated_at',
+            ];
+            foreach (['progress_percent', 'registration_code', 'assigned_to', 'assigned_staff_name', 'deleted_at', 'previous_status', 'submitted_at'] as $optCol) {
+                if ($hasCol($optCol)) {
+                    $selectFields[] = $optCol;
+                }
+            }
+
+            $sql = 'SELECT ' . implode(', ', $selectFields) . ' FROM student_profiles';
             if (!empty($conditions)) {
                 $sql .= ' WHERE ' . implode(' AND ', $conditions);
             }
 
             $orderDir = $sort === 'oldest' ? 'ASC' : 'DESC';
-            $sql .= " ORDER BY created_at {$orderDir}";
+            $sql .= $hasCol('submitted_at')
+                ? " ORDER BY COALESCE(submitted_at, created_at) {$orderDir}, updated_at {$orderDir}"
+                : " ORDER BY updated_at {$orderDir}, created_at {$orderDir}";
 
             $stmt = $database->prepare($sql);
             $stmt->execute($params);
             $rows = $stmt->fetchAll();
 
+            $nowFallback = date('Y-m-d H:i:s');
             foreach ($rows as $row) {
                 $profileId = (string) $row['id'];
-                $filesStmt = $database->prepare(
-                    'SELECT id, file_type, version, file_name, file_size, created_at FROM student_profile_files WHERE profile_id = :profile_id ORDER BY version DESC'
-                );
-                $filesStmt->execute(['profile_id' => $profileId]);
-                $files = $filesStmt->fetchAll();
+                $studentCode = (string) ($row['student_code'] ?? '');
+                $dbUpdated = admin_student_safe_datetime((string) ($row['updated_at'] ?? ''), $nowFallback) ?? $nowFallback;
 
-                $deletedAt = !empty($row['deleted_at']) ? (string) $row['deleted_at'] : null;
+                // Kiểm tra nếu bản ghi JSON mới hơn bản ghi MySQL (do lỗi DB trước đây) -> ưu tiên dùng JSON & đồng bộ ngược lại DB
+                $jsonCandidate = $jsonById[$profileId] ?? ($studentCode !== '' ? ($jsonByCode[$studentCode] ?? null) : null);
+                if ($jsonCandidate !== null) {
+                    $jsonUpdated = admin_student_safe_datetime((string) ($jsonCandidate['updatedAt'] ?? ''), '') ?? '';
+                    if ($jsonUpdated > $dbUpdated) {
+                        try {
+                            admin_student_profiles_db_upsert($database, $jsonCandidate);
+                        } catch (Throwable) {}
+                        $dbProfilesMap[$profileId] = true;
+                        if ($studentCode !== '') $dbProfilesMap[$studentCode] = true;
+                        if (admin_student_profile_matches_filters($jsonCandidate, $status, $search, $fromDate, $toDate)) {
+                            $results[] = admin_student_profile_format_summary($jsonCandidate);
+                        }
+                        continue;
+                    }
+                }
+
+                $files = [];
+                try {
+                    $filesStmt = $database->prepare(
+                        'SELECT id, file_type, version, file_name, file_size, created_at FROM student_profile_files WHERE profile_id = :profile_id ORDER BY version DESC'
+                    );
+                    $filesStmt->execute(['profile_id' => $profileId]);
+                    $files = $filesStmt->fetchAll();
+                } catch (Throwable) {}
+
+                $createdAt = admin_student_safe_datetime((string) ($row['created_at'] ?? ''), $nowFallback) ?? $nowFallback;
+                $submittedAt = !empty($row['submitted_at'])
+                    ? (admin_student_safe_datetime((string) $row['submitted_at'], $createdAt) ?? $createdAt)
+                    : $createdAt;
+                $deletedAt = !empty($row['deleted_at']) ? admin_student_safe_datetime((string) $row['deleted_at'], null) : null;
                 $daysRemaining = $deletedAt !== null ? max(0, 30 - (int) floor((time() - strtotime($deletedAt)) / 86400)) : null;
 
                 $item = [
                     'id' => $profileId,
-                    'studentCode' => (string) $row['student_code'],
-                    'fullName' => (string) $row['full_name'],
-                    'birthDate' => (string) $row['birth_date'],
-                    'phone' => (string) $row['phone'],
-                    'idNumber' => (string) $row['id_number'],
-                    'address' => (string) $row['address'],
-                    'status' => (string) $row['status'],
+                    'studentCode' => $studentCode,
+                    'fullName' => (string) ($row['full_name'] ?? ''),
+                    'birthDate' => (string) ($row['birth_date'] ?? ''),
+                    'phone' => (string) ($row['phone'] ?? ''),
+                    'idNumber' => (string) ($row['id_number'] ?? ''),
+                    'address' => (string) ($row['address'] ?? ''),
+                    'status' => admin_student_safe_status((string) ($row['status'] ?? 'tiep_nhan')),
                     'progressPercent' => isset($row['progress_percent']) ? (int) $row['progress_percent'] : 45,
                     'registrationCode' => (string) ($row['registration_code'] ?? ''),
                     'assignedTo' => (string) ($row['assigned_to'] ?? ''),
@@ -263,152 +697,58 @@ function admin_student_profiles_list(array $filters = []): array
                     'deletedAt' => $deletedAt,
                     'previousStatus' => !empty($row['previous_status']) ? (string) $row['previous_status'] : null,
                     'daysRemaining' => $daysRemaining,
-                    'createdAt' => (string) $row['created_at'],
-                    'updatedAt' => (string) $row['updated_at'],
+                    'submittedAt' => $submittedAt,
+                    'createdAt' => $createdAt,
+                    'updatedAt' => $dbUpdated,
                     'files' => array_map(static fn($f) => [
                         'id' => (string) $f['id'],
                         'fileType' => (string) $f['file_type'],
                         'version' => (int) $f['version'],
                         'fileName' => (string) $f['file_name'],
                         'fileSize' => (int) $f['file_size'],
-                        'createdAt' => (string) $f['created_at'],
+                        'createdAt' => admin_student_safe_datetime((string) ($f['created_at'] ?? ''), $createdAt) ?? $createdAt,
                     ], $files),
                 ];
 
                 $results[] = $item;
                 $dbProfilesMap[$profileId] = true;
-                $dbProfilesMap[(string) $row['student_code']] = true;
+                if ($studentCode !== '') $dbProfilesMap[$studentCode] = true;
             }
         } catch (Throwable $e) {
             error_log('[admin_student_profiles_list DB Error]: ' . $e->getMessage());
         }
     }
 
-    // 2. Dual-Store Sync & JSON Fallback
-    // Ensures that any student profile present in JSON file but missing in MySQL (or vice versa) is auto-synchronized!
-    $jsonProfiles = admin_student_profiles_load_file();
-    $needJsonSave = false;
-
+    // 3. Hợp nhất toàn bộ bản ghi chỉ có trong JSON (hoặc mới khôi phục) & backfill sang MySQL
     foreach ($jsonProfiles as $p) {
         $pId = (string) ($p['id'] ?? '');
         $pCode = (string) ($p['studentCode'] ?? '');
-        $pStatus = (string) ($p['status'] ?? 'tiep_nhan');
 
-        // If DB is active and this JSON profile is not in DB, backfill to DB
-        if ($database !== null && $pId !== '' && empty($dbProfilesMap[$pId]) && empty($dbProfilesMap[$pCode])) {
-            try {
-                $upStmt = $database->prepare(
-                    'INSERT INTO student_profiles (
-                        id, student_code, full_name, birth_date, phone, id_number, address, data_json,
-                        status, progress_percent, registration_code, assigned_to, assigned_staff_name, notes,
-                        deleted_at, previous_status, created_at, updated_at
-                    ) VALUES (
-                        :id, :student_code, :full_name, :birth_date, :phone, :id_number, :address, :data_json,
-                        :status, :progress_percent, :registration_code, :assigned_to, :assigned_staff_name, :notes,
-                        :deleted_at, :previous_status, :created_at, :updated_at
-                    )
-                    ON DUPLICATE KEY UPDATE
-                        student_code = VALUES(student_code),
-                        full_name = VALUES(full_name),
-                        phone = VALUES(phone),
-                        id_number = VALUES(id_number),
-                        address = VALUES(address),
-                        status = VALUES(status),
-                        progress_percent = VALUES(progress_percent),
-                        registration_code = VALUES(registration_code),
-                        updated_at = VALUES(updated_at)'
-                );
-                $upStmt->execute([
-                    'id' => $pId,
-                    'student_code' => $pCode ?: admin_student_profile_generate_code(),
-                    'full_name' => (string) ($p['fullName'] ?? ''),
-                    'birth_date' => (string) ($p['birthDate'] ?? ''),
-                    'phone' => (string) ($p['phone'] ?? ''),
-                    'id_number' => (string) ($p['idNumber'] ?? ''),
-                    'address' => (string) ($p['address'] ?? ''),
-                    'data_json' => json_encode($p['data'] ?? [], JSON_UNESCAPED_UNICODE),
-                    'status' => $pStatus,
-                    'progress_percent' => (int) ($p['progressPercent'] ?? 45),
-                    'registration_code' => (string) ($p['registrationCode'] ?? ''),
-                    'assigned_to' => (string) ($p['assignedTo'] ?? ''),
-                    'assigned_staff_name' => (string) ($p['assignedStaffName'] ?? ''),
-                    'notes' => (string) ($p['notes'] ?? ''),
-                    'deleted_at' => !empty($p['deletedAt']) ? (string) $p['deletedAt'] : null,
-                    'previous_status' => !empty($p['previousStatus']) ? (string) $p['previousStatus'] : null,
-                    'created_at' => (string) ($p['createdAt'] ?? date('Y-m-d H:i:s')),
-                    'updated_at' => (string) ($p['updatedAt'] ?? date('Y-m-d H:i:s')),
-                ]);
-            } catch (Throwable $e) {
-                error_log('[Backfill to DB Error]: ' . $e->getMessage());
-            }
-        }
-
-        // Check if item matches current filter criteria for direct display
-        if (empty($dbProfilesMap[$pId]) && empty($dbProfilesMap[$pCode])) {
-            if ($status === 'trash') {
-                if ($pStatus !== 'trash') continue;
-            } else {
-                if ($pStatus === 'trash') continue;
-                if ($status !== '' && $status !== 'all' && $pStatus !== $status) {
-                    continue;
+        if ($pId !== '' && empty($dbProfilesMap[$pId]) && empty($dbProfilesMap[$pCode])) {
+            if ($database !== null) {
+                try {
+                    admin_student_profiles_db_upsert($database, $p);
+                } catch (Throwable $e) {
+                    error_log('[Backfill to DB Error]: ' . $e->getMessage());
                 }
             }
 
-            if ($search !== '') {
-                $matched = mb_stripos($p['fullName'] ?? '', $search) !== false
-                    || mb_stripos($p['phone'] ?? '', $search) !== false
-                    || mb_stripos($p['studentCode'] ?? '', $search) !== false
-                    || mb_stripos($p['idNumber'] ?? '', $search) !== false
-                    || mb_stripos($p['registrationCode'] ?? '', $search) !== false;
-                if (!$matched) continue;
+            if (admin_student_profile_matches_filters($p, $status, $search, $fromDate, $toDate)) {
+                $results[] = admin_student_profile_format_summary($p);
             }
-
-            $createdAt = $p['createdAt'] ?? '';
-            if ($fromDate !== '' && substr($createdAt, 0, 10) < $fromDate) {
-                continue;
-            }
-            if ($toDate !== '' && substr($createdAt, 0, 10) > $toDate) {
-                continue;
-            }
-
-            $deletedAt = !empty($p['deletedAt']) ? (string) $p['deletedAt'] : null;
-            $daysRemaining = $deletedAt !== null ? max(0, 30 - (int) floor((time() - strtotime($deletedAt)) / 86400)) : null;
-
-            $results[] = [
-                'id' => $pId,
-                'studentCode' => $pCode,
-                'fullName' => (string) ($p['fullName'] ?? ''),
-                'birthDate' => (string) ($p['birthDate'] ?? ''),
-                'phone' => (string) ($p['phone'] ?? ''),
-                'idNumber' => (string) ($p['idNumber'] ?? ''),
-                'address' => (string) ($p['address'] ?? ''),
-                'status' => $pStatus,
-                'progressPercent' => isset($p['progressPercent']) ? (int) $p['progressPercent'] : 45,
-                'registrationCode' => (string) ($p['registrationCode'] ?? ''),
-                'assignedTo' => (string) ($p['assignedTo'] ?? ''),
-                'assignedStaffName' => (string) ($p['assignedStaffName'] ?? ''),
-                'deletedAt' => $deletedAt,
-                'previousStatus' => !empty($p['previousStatus']) ? (string) $p['previousStatus'] : null,
-                'daysRemaining' => $daysRemaining,
-                'createdAt' => (string) ($p['createdAt'] ?? ''),
-                'updatedAt' => (string) ($p['updatedAt'] ?? ''),
-                'files' => array_map(static fn($f) => [
-                    'id' => (string) $f['id'],
-                    'fileType' => (string) $f['fileType'],
-                    'version' => (int) ($f['version'] ?? 1),
-                    'fileName' => (string) $f['fileName'],
-                    'fileSize' => (int) ($f['fileSize'] ?? 0),
-                    'createdAt' => (string) ($f['createdAt'] ?? ''),
-                ], $p['files'] ?? []),
-            ];
             $dbProfilesMap[$pId] = true;
             if ($pCode !== '') $dbProfilesMap[$pCode] = true;
         }
     }
 
-    // Sort complete merged results
+    // 4. Sắp xếp theo thời gian nộp/cập nhật mới nhất
     usort($results, static function ($a, $b) use ($sort) {
-        $c = strcmp((string) ($a['createdAt'] ?? ''), (string) ($b['createdAt'] ?? ''));
+        $aPrimary = max((string) ($a['submittedAt'] ?? ''), (string) ($a['createdAt'] ?? ''));
+        $bPrimary = max((string) ($b['submittedAt'] ?? ''), (string) ($b['createdAt'] ?? ''));
+        $c = strcmp($aPrimary, $bPrimary);
+        if ($c === 0) {
+            $c = strcmp((string) ($a['updatedAt'] ?? ''), (string) ($b['updatedAt'] ?? ''));
+        }
         return $sort === 'oldest' ? $c : -$c;
     });
 
@@ -422,14 +762,47 @@ function admin_student_profile_find(string $id): ?array
         return null;
     }
 
+    // Kiểm tra bản JSON trước để sẵn sàng so sánh nếu JSON mới hơn DB
+    $jsonMatch = null;
+    $profiles = admin_student_profiles_load_file();
+    foreach ($profiles as $p) {
+        if (($p['id'] ?? '') === $id || ($p['studentCode'] ?? '') === $id || ($p['registrationCode'] ?? '') === $id) {
+            $jsonMatch = $p;
+            break;
+        }
+    }
+
     $database = admin_student_profiles_database();
     if ($database !== null) {
         try {
-            $stmt = $database->prepare('SELECT * FROM student_profiles WHERE id = :id OR student_code = :student_code OR registration_code = :reg_code LIMIT 1');
-            $stmt->execute(['id' => $id, 'student_code' => $id, 'reg_code' => $id]);
+            $cols = admin_student_profiles_table_columns($database);
+            $hasRegCol = empty($cols) || isset($cols['registration_code']);
+            if ($hasRegCol) {
+                $stmt = $database->prepare('SELECT * FROM student_profiles WHERE id = :id OR student_code = :student_code OR registration_code = :reg_code LIMIT 1');
+                $stmt->execute(['id' => $id, 'student_code' => $id, 'reg_code' => $id]);
+            } else {
+                $stmt = $database->prepare('SELECT * FROM student_profiles WHERE id = :id OR student_code = :student_code LIMIT 1');
+                $stmt->execute(['id' => $id, 'student_code' => $id]);
+            }
             $row = $stmt->fetch();
             if (is_array($row)) {
+                $nowFallback = date('Y-m-d H:i:s');
                 $realId = (string) $row['id'];
+                $dbUpdated = admin_student_safe_datetime((string) ($row['updated_at'] ?? ''), $nowFallback) ?? $nowFallback;
+
+                // Nếu JSON mới hơn MySQL thì ưu tiên dùng JSON
+                if ($jsonMatch !== null) {
+                    $jsonUpdated = admin_student_safe_datetime((string) ($jsonMatch['updatedAt'] ?? ''), '') ?? '';
+                    if ($jsonUpdated > $dbUpdated) {
+                        $delAt = !empty($jsonMatch['deletedAt']) ? admin_student_safe_datetime((string) $jsonMatch['deletedAt'], null) : null;
+                        $jsonMatch['daysRemaining'] = $delAt !== null ? max(0, 30 - (int) floor((time() - strtotime($delAt)) / 86400)) : null;
+                        $jsonMatch['createdAt'] = admin_student_safe_datetime((string) ($jsonMatch['createdAt'] ?? ''), $nowFallback) ?? $nowFallback;
+                        $jsonMatch['updatedAt'] = $jsonUpdated;
+                        $jsonMatch['submittedAt'] = admin_student_safe_datetime((string) ($jsonMatch['submittedAt'] ?? ''), $jsonMatch['createdAt']) ?? $jsonMatch['createdAt'];
+                        return $jsonMatch;
+                    }
+                }
+
                 $filesStmt = $database->prepare(
                     'SELECT * FROM student_profile_files WHERE profile_id = :profile_id ORDER BY file_type ASC, version DESC'
                 );
@@ -443,6 +816,11 @@ function admin_student_profile_find(string $id): ?array
                 $logs = $logsStmt->fetchAll();
 
                 $formData = json_decode((string) $row['data_json'], true);
+                $createdAt = admin_student_safe_datetime((string) ($row['created_at'] ?? ''), $nowFallback) ?? $nowFallback;
+                $submittedAt = !empty($row['submitted_at'])
+                    ? (admin_student_safe_datetime((string) $row['submitted_at'], $createdAt) ?? $createdAt)
+                    : $createdAt;
+                $deletedAt = !empty($row['deleted_at']) ? admin_student_safe_datetime((string) $row['deleted_at'], null) : null;
 
                 return [
                     'id' => $realId,
@@ -452,17 +830,18 @@ function admin_student_profile_find(string $id): ?array
                     'phone' => (string) $row['phone'],
                     'idNumber' => (string) $row['id_number'],
                     'address' => (string) $row['address'],
-                    'status' => (string) $row['status'],
+                    'status' => admin_student_safe_status((string) $row['status']),
                     'progressPercent' => isset($row['progress_percent']) ? (int) $row['progress_percent'] : 45,
                     'registrationCode' => (string) ($row['registration_code'] ?? ''),
                     'assignedTo' => (string) ($row['assigned_to'] ?? ''),
                     'assignedStaffName' => (string) ($row['assigned_staff_name'] ?? ''),
                     'notes' => (string) ($row['notes'] ?? ''),
-                    'deletedAt' => !empty($row['deleted_at']) ? (string) $row['deleted_at'] : null,
+                    'deletedAt' => $deletedAt,
                     'previousStatus' => !empty($row['previous_status']) ? (string) $row['previous_status'] : null,
-                    'daysRemaining' => !empty($row['deleted_at']) ? max(0, 30 - (int) floor((time() - strtotime((string) $row['deleted_at'])) / 86400)) : null,
-                    'createdAt' => (string) $row['created_at'],
-                    'updatedAt' => (string) $row['updated_at'],
+                    'daysRemaining' => $deletedAt !== null ? max(0, 30 - (int) floor((time() - strtotime($deletedAt)) / 86400)) : null,
+                    'submittedAt' => $submittedAt,
+                    'createdAt' => $createdAt,
+                    'updatedAt' => $dbUpdated,
                     'data' => is_array($formData) ? $formData : [],
                     'files' => array_map(static fn($f) => [
                         'id' => (string) $f['id'],
@@ -471,14 +850,14 @@ function admin_student_profile_find(string $id): ?array
                         'fileName' => (string) $f['file_name'],
                         'fileSize' => (int) $f['file_size'],
                         'mimeType' => (string) $f['mime_type'],
-                        'createdAt' => (string) $f['created_at'],
+                        'createdAt' => admin_student_safe_datetime((string) ($f['created_at'] ?? ''), $createdAt) ?? $createdAt,
                     ], $files),
                     'auditLogs' => array_map(static fn($l) => [
                         'id' => (string) $l['id'],
                         'action' => (string) $l['action'],
                         'actor' => (string) $l['actor'],
                         'details' => (string) $l['details'],
-                        'createdAt' => (string) $l['created_at'],
+                        'createdAt' => admin_student_safe_datetime((string) ($l['created_at'] ?? ''), $createdAt) ?? $createdAt,
                     ], $logs),
                 ];
             }
@@ -488,13 +867,14 @@ function admin_student_profile_find(string $id): ?array
     }
 
     // JSON file fallback - if not found in DB or DB is null, check JSON!
-    $profiles = admin_student_profiles_load_file();
-    foreach ($profiles as $p) {
-        if (($p['id'] ?? '') === $id || ($p['studentCode'] ?? '') === $id || ($p['registrationCode'] ?? '') === $id) {
-            $delAt = !empty($p['deletedAt']) ? (string) $p['deletedAt'] : null;
-            $p['daysRemaining'] = $delAt !== null ? max(0, 30 - (int) floor((time() - strtotime($delAt)) / 86400)) : null;
-            return $p;
-        }
+    if ($jsonMatch !== null) {
+        $nowFallback = date('Y-m-d H:i:s');
+        $delAt = !empty($jsonMatch['deletedAt']) ? admin_student_safe_datetime((string) $jsonMatch['deletedAt'], null) : null;
+        $jsonMatch['daysRemaining'] = $delAt !== null ? max(0, 30 - (int) floor((time() - strtotime($delAt)) / 86400)) : null;
+        $jsonMatch['createdAt'] = admin_student_safe_datetime((string) ($jsonMatch['createdAt'] ?? ''), $nowFallback) ?? $nowFallback;
+        $jsonMatch['updatedAt'] = admin_student_safe_datetime((string) ($jsonMatch['updatedAt'] ?? ''), $jsonMatch['createdAt']) ?? $jsonMatch['createdAt'];
+        $jsonMatch['submittedAt'] = admin_student_safe_datetime((string) ($jsonMatch['submittedAt'] ?? ''), $jsonMatch['createdAt']) ?? $jsonMatch['createdAt'];
+        return $jsonMatch;
     }
 
     return null;
@@ -512,11 +892,28 @@ function admin_student_profile_create(array $payload, array $initialFiles = []):
 }
 
 /**
+ * Kiểm tra liệu hai hồ sơ có thực sự là cùng một học viên khi đối chiếu bằng SĐT hoặc CCCD
+ */
+function admin_student_profile_same_identity(array $existing, string $fullName, string $idNumber): bool
+{
+    $existingIdNum = trim((string) ($existing['idNumber'] ?? $existing['id_number'] ?? ''));
+    if ($idNumber !== '' && $existingIdNum !== '' && strlen($idNumber) >= 6 && strlen($existingIdNum) >= 6) {
+        return $idNumber === $existingIdNum;
+    }
+    $existingName = mb_strtolower(trim((string) ($existing['fullName'] ?? $existing['full_name'] ?? '')));
+    $targetName = mb_strtolower(trim($fullName));
+    if ($targetName !== '' && $existingName !== '' && $targetName !== $existingName) {
+        return false;
+    }
+    return true;
+}
+
+/**
  * Authoritative unified submission handler for student profiles:
- * - Matches existing profile across BOTH stores (JSON and MySQL) by ID, studentCode, registrationCode, CCCD, or Phone
+ * - Matches existing profile across BOTH stores (JSON and MySQL) safely without hijacking unrelated or trashed records
  * - Prevents duplicate student profiles
- * - Restores from trash if previously deleted
- * - Performs dual persistence (MySQL ON DUPLICATE KEY UPDATE + JSON file fallback)
+ * - Restores from trash if explicitly linked by ID or registrationCode
+ * - Performs dual persistence (Schema-adaptive MySQL + JSON file fallback)
  * - Returns the saved profile
  */
 function admin_student_profile_upsert_submission(
@@ -545,13 +942,17 @@ function admin_student_profile_upsert_submission(
         $decoded = json_decode($data, true);
         $data = is_array($decoded) ? $decoded : [];
     }
-    $dataJson = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($fullName !== '' && empty($data['fullName'])) $data['fullName'] = $fullName;
+    if ($phone !== '' && empty($data['phone'])) $data['phone'] = $phone;
+    if ($idNumber !== '' && empty($data['idNumber'])) $data['idNumber'] = $idNumber;
+    if ($birthDate !== '' && empty($data['birthDate'])) $data['birthDate'] = $birthDate;
+    if ($address !== '' && empty($data['address'])) $data['address'] = $address;
 
     // 1. Check existing in JSON file
     $allProfiles = admin_student_profiles_load_file();
     $foundIndex = -1;
 
-    // Check by targetProfileId
+    // Priority 1: Match explicitly by targetProfileId (e.g. supplement code or pre-linked)
     if ($targetProfileId !== '') {
         foreach ($allProfiles as $idx => $p) {
             if (($p['id'] ?? '') === $targetProfileId || ($p['studentCode'] ?? '') === $targetProfileId) {
@@ -561,30 +962,42 @@ function admin_student_profile_upsert_submission(
         }
     }
 
-    // Check by registrationCodeId or registrationCode
-    if ($foundIndex === -1 && $registrationCode !== '') {
+    // Priority 2: Match by registrationCode / registrationCodeId
+    if ($foundIndex === -1 && ($registrationCode !== '' || $registrationCodeId !== '')) {
         foreach ($allProfiles as $idx => $p) {
-            if (($p['registrationCode'] ?? '') === $registrationCode || ($p['registrationCodeId'] ?? '') === $registrationCodeId) {
+            $pReg = (string) ($p['registrationCode'] ?? '');
+            $pRegId = (string) ($p['registrationCodeId'] ?? '');
+            if (($registrationCode !== '' && $pReg === $registrationCode) || ($registrationCodeId !== '' && $pRegId === $registrationCodeId)) {
                 $foundIndex = $idx;
                 break;
             }
         }
     }
 
-    // Check by idNumber (CCCD)
+    // Priority 3: Match non-trash profile by CCCD/CMND (chỉ khớp CCCD có ít nhất 6 ký tự hoặc trùng họ tên để tránh gộp dữ liệu thử nghiệm ngắn như "123")
     if ($foundIndex === -1 && $idNumber !== '') {
         foreach ($allProfiles as $idx => $p) {
-            if (!empty($p['idNumber']) && $p['idNumber'] === $idNumber) {
-                $foundIndex = $idx;
-                break;
+            if (($p['status'] ?? '') === 'trash') {
+                continue;
+            }
+            $pIdNum = trim((string) ($p['idNumber'] ?? ''));
+            if ($pIdNum !== '' && $pIdNum === $idNumber) {
+                if (strlen($idNumber) >= 6 || mb_strtolower(trim((string) ($p['fullName'] ?? ''))) === mb_strtolower($fullName)) {
+                    $foundIndex = $idx;
+                    break;
+                }
             }
         }
     }
 
-    // Check by phone
-    if ($foundIndex === -1 && $phone !== '') {
+    // Priority 4: Match non-trash profile by phone (chỉ khớp nếu SĐT >= 7 ký tự và không mâu thuẫn CCCD/Họ tên)
+    if ($foundIndex === -1 && strlen($phone) >= 7) {
         foreach ($allProfiles as $idx => $p) {
-            if (!empty($p['phone']) && $p['phone'] === $phone) {
+            if (($p['status'] ?? '') === 'trash') {
+                continue;
+            }
+            $pPhone = trim((string) ($p['phone'] ?? ''));
+            if ($pPhone !== '' && $pPhone === $phone && admin_student_profile_same_identity($p, $fullName, $idNumber)) {
                 $foundIndex = $idx;
                 break;
             }
@@ -596,27 +1009,25 @@ function admin_student_profile_upsert_submission(
     $dbExisting = null;
     if ($database !== null) {
         try {
+            $cols = admin_student_profiles_table_columns($database);
+            $hasCol = static fn(string $c): bool => empty($cols) || isset($cols[$c]);
             $mConds = [];
             $mParams = [];
             if ($targetProfileId !== '') {
-                $mConds[] = 'id = :m_id OR student_code = :m_code';
+                $mConds[] = '(id = :m_id OR student_code = :m_code)';
                 $mParams['m_id'] = $targetProfileId;
                 $mParams['m_code'] = $targetProfileId;
             }
-            if ($registrationCode !== '') {
+            if ($registrationCode !== '' && $hasCol('registration_code')) {
                 $mConds[] = 'registration_code = :m_reg';
                 $mParams['m_reg'] = $registrationCode;
             }
-            if ($idNumber !== '') {
-                $mConds[] = 'id_number = :m_idnum';
+            if (strlen($idNumber) >= 6) {
+                $mConds[] = "(id_number = :m_idnum AND status != 'trash')";
                 $mParams['m_idnum'] = $idNumber;
             }
-            if ($phone !== '') {
-                $mConds[] = 'phone = :m_phone';
-                $mParams['m_phone'] = $phone;
-            }
             if (!empty($mConds)) {
-                $mSql = 'SELECT id, student_code, created_at, registration_code, data_json, assigned_to, assigned_staff_name, notes FROM student_profiles WHERE ' . implode(' OR ', $mConds) . ' LIMIT 1';
+                $mSql = 'SELECT id, student_code, full_name, id_number, created_at FROM student_profiles WHERE ' . implode(' OR ', $mConds) . ' LIMIT 1';
                 $mStmt = $database->prepare($mSql);
                 $mStmt->execute($mParams);
                 $row = $mStmt->fetch();
@@ -633,11 +1044,12 @@ function admin_student_profile_upsert_submission(
     if ($foundIndex !== -1) {
         $profileId = (string) $allProfiles[$foundIndex]['id'];
         $studentCode = (string) ($allProfiles[$foundIndex]['studentCode'] ?? ($dbExisting['student_code'] ?? admin_student_profile_generate_code()));
-        $createdAt = (string) ($allProfiles[$foundIndex]['createdAt'] ?? ($dbExisting['created_at'] ?? $now));
+        $rawCreated = (string) ($allProfiles[$foundIndex]['createdAt'] ?? ($dbExisting['created_at'] ?? $now));
+        $createdAt = admin_student_safe_datetime($rawCreated, $now) ?? $now;
     } elseif ($dbExisting !== null) {
         $profileId = (string) $dbExisting['id'];
         $studentCode = (string) $dbExisting['student_code'];
-        $createdAt = (string) $dbExisting['created_at'];
+        $createdAt = admin_student_safe_datetime((string) ($dbExisting['created_at'] ?? ''), $now) ?? $now;
     } else {
         $profileId = $targetProfileId !== '' ? $targetProfileId : admin_student_profile_generate_id();
         $studentCode = admin_student_profile_generate_code();
@@ -695,6 +1107,8 @@ function admin_student_profile_upsert_submission(
         $allProfiles[$foundIndex]['data'] = !empty($data) ? $data : ($allProfiles[$foundIndex]['data'] ?? []);
         $allProfiles[$foundIndex]['files'] = $existingFiles;
         $allProfiles[$foundIndex]['auditLogs'] = $existingLogs;
+        $allProfiles[$foundIndex]['createdAt'] = $createdAt;
+        $allProfiles[$foundIndex]['submittedAt'] = $now;
         $allProfiles[$foundIndex]['updatedAt'] = $now;
 
         $savedProfile = $allProfiles[$foundIndex];
@@ -714,6 +1128,7 @@ function admin_student_profile_upsert_submission(
             'assignedTo' => $assignedTo,
             'assignedStaffName' => $assignedStaffName,
             'notes' => $notes,
+            'submittedAt' => $now,
             'createdAt' => $createdAt,
             'updatedAt' => $now,
             'deletedAt' => null,
@@ -728,55 +1143,10 @@ function admin_student_profile_upsert_submission(
     // Dual persistence: 1. Save to JSON file
     admin_student_profiles_save_file($allProfiles);
 
-    // Dual persistence: 2. Save to MySQL with atomic ON DUPLICATE KEY UPDATE
+    // Dual persistence: 2. Save to MySQL with schema-adaptive upsert
     if ($database !== null) {
         try {
-            $stmt = $database->prepare(
-                'INSERT INTO student_profiles (
-                    id, student_code, full_name, birth_date, phone, id_number, address, data_json,
-                    status, progress_percent, registration_code, assigned_to, assigned_staff_name, notes,
-                    deleted_at, previous_status, created_at, updated_at
-                ) VALUES (
-                    :id, :student_code, :full_name, :birth_date, :phone, :id_number, :address, :data_json,
-                    :status, :progress_percent, :registration_code, :assigned_to, :assigned_staff_name, :notes,
-                    NULL, NULL, :created_at, :updated_at
-                )
-                ON DUPLICATE KEY UPDATE
-                    student_code = VALUES(student_code),
-                    full_name = VALUES(full_name),
-                    birth_date = VALUES(birth_date),
-                    phone = VALUES(phone),
-                    id_number = VALUES(id_number),
-                    address = VALUES(address),
-                    data_json = VALUES(data_json),
-                    status = \'tiep_nhan\',
-                    progress_percent = VALUES(progress_percent),
-                    registration_code = VALUES(registration_code),
-                    assigned_to = VALUES(assigned_to),
-                    assigned_staff_name = VALUES(assigned_staff_name),
-                    notes = VALUES(notes),
-                    deleted_at = NULL,
-                    previous_status = NULL,
-                    updated_at = VALUES(updated_at)'
-            );
-            $stmt->execute([
-                'id' => $profileId,
-                'student_code' => $studentCode,
-                'full_name' => $fullName,
-                'birth_date' => $birthDate,
-                'phone' => $phone,
-                'id_number' => $idNumber,
-                'address' => $address,
-                'data_json' => $dataJson,
-                'status' => 'tiep_nhan',
-                'progress_percent' => $progressPercent,
-                'registration_code' => $registrationCode,
-                'assigned_to' => $assignedTo,
-                'assigned_staff_name' => $assignedStaffName,
-                'notes' => $notes,
-                'created_at' => $createdAt,
-                'updated_at' => $now,
-            ]);
+            admin_student_profiles_db_upsert($database, $savedProfile);
 
             // Insert new files into student_profile_files
             foreach ($preparedFiles as $file) {
@@ -811,7 +1181,7 @@ function admin_student_profile_upsert_submission(
                 'id' => $auditLogItem['id'],
                 'profile_id' => $profileId,
                 'action' => $auditLogItem['action'],
-                'actor' => $auditLogItem['actor'],
+                'actor' => mb_substr($auditLogItem['actor'], 0, 80),
                 'details' => $auditLogItem['details'],
                 'created_at' => $now,
             ]);
@@ -878,69 +1248,86 @@ function admin_student_profile_update(string $id, array $updates, string $actor 
         $changes[] = 'Cập nhật lại dữ liệu chi tiết sơ yếu lý lịch';
     }
 
-    $dataJson = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $details = !empty($changes) ? implode('; ', $changes) : 'Chỉnh sửa thông tin hồ sơ.';
+    $logItem = [
+        'id' => admin_student_profile_generate_id(),
+        'action' => 'updated_info',
+        'actor' => $actor,
+        'details' => $details,
+        'createdAt' => $now,
+    ];
 
+    // 1. Always persist update to JSON store first
+    $profiles = admin_student_profiles_load_file();
+    $foundInJson = false;
+    foreach ($profiles as &$p) {
+        if (($p['id'] ?? '') === $id) {
+            $p['fullName'] = $fullName;
+            $p['birthDate'] = $birthDate;
+            $p['phone'] = $phone;
+            $p['idNumber'] = $idNumber;
+            $p['address'] = $address;
+            $p['status'] = $status;
+            $p['assignedTo'] = $assignedTo;
+            $p['assignedStaffName'] = $assignedStaffName;
+            $p['data'] = $data;
+            $p['updatedAt'] = $now;
+            $p['auditLogs'][] = $logItem;
+            $foundInJson = true;
+            break;
+        }
+    }
+    unset($p);
+    if (!$foundInJson) {
+        $merged = $existing;
+        $merged['fullName'] = $fullName;
+        $merged['birthDate'] = $birthDate;
+        $merged['phone'] = $phone;
+        $merged['idNumber'] = $idNumber;
+        $merged['address'] = $address;
+        $merged['status'] = $status;
+        $merged['assignedTo'] = $assignedTo;
+        $merged['assignedStaffName'] = $assignedStaffName;
+        $merged['data'] = $data;
+        $merged['updatedAt'] = $now;
+        $merged['auditLogs'][] = $logItem;
+        $profiles[] = $merged;
+    }
+    admin_student_profiles_save_file($profiles);
+
+    // 2. Persist to MySQL (with error resilience)
     $database = admin_student_profiles_database();
     if ($database !== null) {
-        $stmt = $database->prepare(
-            'UPDATE student_profiles
-             SET full_name = :full_name, birth_date = :birth_date, phone = :phone, id_number = :id_number,
-                 address = :address, data_json = :data_json, status = :status, updated_at = :updated_at
-             WHERE id = :id'
-        );
-        $stmt->execute([
-            'id' => $id,
-            'full_name' => $fullName,
-            'birth_date' => $birthDate,
-            'phone' => $phone,
-            'id_number' => $idNumber,
-            'address' => $address,
-            'data_json' => $dataJson,
-            'status' => $status,
-            'updated_at' => $now,
-        ]);
+        try {
+            $updatedRecord = array_merge($existing, [
+                'fullName' => $fullName,
+                'birthDate' => $birthDate,
+                'phone' => $phone,
+                'idNumber' => $idNumber,
+                'address' => $address,
+                'status' => $status,
+                'assignedTo' => $assignedTo,
+                'assignedStaffName' => $assignedStaffName,
+                'data' => $data,
+                'updatedAt' => $now,
+            ]);
+            admin_student_profiles_db_upsert($database, $updatedRecord);
 
-        $logId = admin_student_profile_generate_id();
-        $logStmt = $database->prepare(
-            'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
-             VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
-        );
-        $logStmt->execute([
-            'id' => $logId,
-            'profile_id' => $id,
-            'action' => 'updated_info',
-            'actor' => $actor,
-            'details' => $details,
-            'created_at' => $now,
-        ]);
-    } else {
-        // JSON file fallback
-        $profiles = admin_student_profiles_load_file();
-        foreach ($profiles as &$p) {
-            if (($p['id'] ?? '') === $id) {
-                $p['fullName'] = $fullName;
-                $p['birthDate'] = $birthDate;
-                $p['phone'] = $phone;
-                $p['idNumber'] = $idNumber;
-                $p['address'] = $address;
-                $p['status'] = $status;
-                $p['assignedTo'] = $assignedTo;
-                $p['assignedStaffName'] = $assignedStaffName;
-                $p['data'] = $data;
-                $p['updatedAt'] = $now;
-                $p['auditLogs'][] = [
-                    'id' => admin_student_profile_generate_id(),
-                    'action' => 'updated_info',
-                    'actor' => $actor,
-                    'details' => $details,
-                    'createdAt' => $now,
-                ];
-                break;
-            }
+            $logStmt = $database->prepare(
+                'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
+                 VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
+            );
+            $logStmt->execute([
+                'id' => $logItem['id'],
+                'profile_id' => $id,
+                'action' => 'updated_info',
+                'actor' => mb_substr($actor, 0, 80),
+                'details' => $details,
+                'created_at' => $now,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[admin_student_profile_update DB Error]: ' . $e->getMessage());
         }
-        unset($p);
-        admin_student_profiles_save_file($profiles);
     }
 
     try {
@@ -1038,49 +1425,51 @@ function admin_student_profile_add_file_version(
     $newVersion = $currentMaxVersion + 1;
     $now = date('Y-m-d H:i:s');
     $fileId = admin_student_profile_generate_id();
+    $action = $fileType === 'excel' ? 'reexported_excel' : 'added_file';
+    $details = $fileType === 'excel'
+        ? "Xuất lại file Excel phiên bản v{$newVersion}: {$fileName}"
+        : "Đính kèm thêm file {$fileName} (phiên bản v{$newVersion})";
+    $logId = admin_student_profile_generate_id();
 
     $database = admin_student_profiles_database();
     if ($database !== null) {
-        $stmt = $database->prepare(
-            'INSERT INTO student_profile_files (id, profile_id, file_type, version, file_name, file_path, file_size, mime_type, created_at)
-             VALUES (:id, :profile_id, :file_type, :version, :file_name, :file_path, :file_size, :mime_type, :created_at)'
-        );
-        $stmt->execute([
-            'id' => $fileId,
-            'profile_id' => $profileId,
-            'file_type' => $fileType,
-            'version' => $newVersion,
-            'file_name' => $fileName,
-            'file_path' => $filePath,
-            'file_size' => $fileSize,
-            'mime_type' => $mimeType,
-            'created_at' => $now,
-        ]);
+        try {
+            $stmt = $database->prepare(
+                'INSERT INTO student_profile_files (id, profile_id, file_type, version, file_name, file_path, file_size, mime_type, created_at)
+                 VALUES (:id, :profile_id, :file_type, :version, :file_name, :file_path, :file_size, :mime_type, :created_at)'
+            );
+            $stmt->execute([
+                'id' => $fileId,
+                'profile_id' => $profileId,
+                'file_type' => $fileType,
+                'version' => $newVersion,
+                'file_name' => $fileName,
+                'file_path' => $filePath,
+                'file_size' => $fileSize,
+                'mime_type' => $mimeType,
+                'created_at' => $now,
+            ]);
 
-        $logId = admin_student_profile_generate_id();
-        $action = $fileType === 'excel' ? 'reexported_excel' : 'added_file';
-        $details = $fileType === 'excel'
-            ? "Xuất lại file Excel phiên bản v{$newVersion}: {$fileName}"
-            : "Đính kèm thêm file {$fileName} (phiên bản v{$newVersion})";
-
-        $logStmt = $database->prepare(
-            'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
-             VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
-        );
-        $logStmt->execute([
-            'id' => $logId,
-            'profile_id' => $profileId,
-            'action' => $action,
-            'actor' => $actor,
-            'details' => $details,
-            'created_at' => $now,
-        ]);
-
-        return admin_student_profile_find($profileId);
+            $logStmt = $database->prepare(
+                'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
+                 VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
+            );
+            $logStmt->execute([
+                'id' => $logId,
+                'profile_id' => $profileId,
+                'action' => $action,
+                'actor' => mb_substr($actor, 0, 80),
+                'details' => $details,
+                'created_at' => $now,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[add_file_version DB error] ' . $e->getMessage());
+        }
     }
 
-    // JSON file fallback
+    // Luôn cập nhật đồng bộ vào JSON file store
     $profiles = admin_student_profiles_load_file();
+    $updatedJson = false;
     foreach ($profiles as &$p) {
         if (($p['id'] ?? '') === $profileId) {
             $p['files'][] = [
@@ -1093,23 +1482,22 @@ function admin_student_profile_add_file_version(
                 'mimeType' => $mimeType,
                 'createdAt' => $now,
             ];
-            $action = $fileType === 'excel' ? 'reexported_excel' : 'added_file';
-            $details = $fileType === 'excel'
-                ? "Xuất lại file Excel phiên bản v{$newVersion}: {$fileName}"
-                : "Đính kèm thêm file {$fileName} (phiên bản v{$newVersion})";
             $p['auditLogs'][] = [
-                'id' => admin_student_profile_generate_id(),
+                'id' => $logId,
                 'action' => $action,
                 'actor' => $actor,
                 'details' => $details,
                 'createdAt' => $now,
             ];
             $p['updatedAt'] = $now;
+            $updatedJson = true;
             break;
         }
     }
     unset($p);
-    admin_student_profiles_save_file($profiles);
+    if ($updatedJson) {
+        admin_student_profiles_save_file($profiles);
+    }
 
     try {
         require_once __DIR__ . '/_notifications.php';
@@ -1192,32 +1580,35 @@ function admin_student_profile_delete_file(string $profileId, string $fileId, st
     $fileType = (string) ($fileRecord['file_type'] ?? $fileRecord['fileType'] ?? 'document');
     $version = (int) ($fileRecord['version'] ?? 1);
     $now = date('Y-m-d H:i:s');
+    $logId = admin_student_profile_generate_id();
+    $details = "Đã xóa tệp {$fileName} (loại: {$fileType}, v{$version})";
 
     $database = admin_student_profiles_database();
     if ($database !== null) {
-        $stmt = $database->prepare('DELETE FROM student_profile_files WHERE id = :id AND profile_id = :profile_id');
-        $stmt->execute(['id' => $fileId, 'profile_id' => $profileId]);
+        try {
+            $stmt = $database->prepare('DELETE FROM student_profile_files WHERE id = :id AND profile_id = :profile_id');
+            $stmt->execute(['id' => $fileId, 'profile_id' => $profileId]);
 
-        $logId = admin_student_profile_generate_id();
-        $details = "Đã xóa tệp {$fileName} (loại: {$fileType}, v{$version})";
-        $logStmt = $database->prepare(
-            'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
-             VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
-        );
-        $logStmt->execute([
-            'id' => $logId,
-            'profile_id' => $profileId,
-            'action' => 'deleted_file',
-            'actor' => $actor,
-            'details' => $details,
-            'created_at' => $now,
-        ]);
-
-        return admin_student_profile_find($profileId);
+            $logStmt = $database->prepare(
+                'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
+                 VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
+            );
+            $logStmt->execute([
+                'id' => $logId,
+                'profile_id' => $profileId,
+                'action' => 'deleted_file',
+                'actor' => mb_substr($actor, 0, 80),
+                'details' => $details,
+                'created_at' => $now,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[delete_file DB error] ' . $e->getMessage());
+        }
     }
 
-    // JSON file fallback
+    // Luôn đồng bộ cập nhật vào JSON store
     $profiles = admin_student_profiles_load_file();
+    $updatedJson = false;
     foreach ($profiles as &$p) {
         if (($p['id'] ?? '') === $profileId) {
             $filteredFiles = [];
@@ -1229,18 +1620,21 @@ function admin_student_profile_delete_file(string $profileId, string $fileId, st
             $p['files'] = $filteredFiles;
 
             $p['auditLogs'][] = [
-                'id' => admin_student_profile_generate_id(),
+                'id' => $logId,
                 'action' => 'deleted_file',
                 'actor' => $actor,
-                'details' => "Đã xóa tệp {$fileName} (loại: {$fileType}, v{$version})",
+                'details' => $details,
                 'createdAt' => $now,
             ];
             $p['updatedAt'] = $now;
+            $updatedJson = true;
             break;
         }
     }
     unset($p);
-    admin_student_profiles_save_file($profiles);
+    if ($updatedJson) {
+        admin_student_profiles_save_file($profiles);
+    }
 
     try {
         require_once __DIR__ . '/_bootstrap.php';
@@ -1258,8 +1652,6 @@ function admin_student_profile_delete_file(string $profileId, string $fileId, st
     return admin_student_profile_find($profileId);
 }
 
-
-
 function admin_student_profile_move_to_trash(string $id, string $actor = 'Admin'): bool
 {
     $existing = admin_student_profile_find($id);
@@ -1275,36 +1667,49 @@ function admin_student_profile_move_to_trash(string $id, string $actor = 'Admin'
     $previousStatus = $existing['status'];
     $fullName = $existing['fullName'];
     $studentCode = $existing['studentCode'];
+    $logId = admin_student_profile_generate_id();
 
     $database = admin_student_profiles_database();
     if ($database !== null) {
-        $stmt = $database->prepare(
-            "UPDATE student_profiles SET status = 'trash', deleted_at = :deleted_at, previous_status = :previous_status, updated_at = :updated_at WHERE id = :id"
-        );
-        $stmt->execute([
-            'id' => $id,
-            'deleted_at' => $now,
-            'previous_status' => $previousStatus,
-            'updated_at' => $now,
-        ]);
+        try {
+            $cols = admin_student_profiles_table_columns($database);
+            if (isset($cols['deleted_at'], $cols['previous_status'])) {
+                $stmt = $database->prepare(
+                    "UPDATE student_profiles SET status = 'trash', deleted_at = :deleted_at, previous_status = :previous_status, updated_at = :updated_at WHERE id = :id"
+                );
+                $stmt->execute([
+                    'id' => $id,
+                    'deleted_at' => $now,
+                    'previous_status' => $previousStatus,
+                    'updated_at' => $now,
+                ]);
+            } else {
+                $stmt = $database->prepare(
+                    "UPDATE student_profiles SET status = 'trash', updated_at = :updated_at WHERE id = :id"
+                );
+                $stmt->execute(['id' => $id, 'updated_at' => $now]);
+            }
 
-        $logId = admin_student_profile_generate_id();
-        $logStmt = $database->prepare(
-            'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
-             VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
-        );
-        $logStmt->execute([
-            'id' => $logId,
-            'profile_id' => $id,
-            'action' => 'moved_to_trash',
-            'actor' => $actor,
-            'details' => 'Chuyển hồ sơ vào thùng rác. Hệ thống sẽ tự động xóa vĩnh viễn sau 30 ngày.',
-            'created_at' => $now,
-        ]);
+            $logStmt = $database->prepare(
+                'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
+                 VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
+            );
+            $logStmt->execute([
+                'id' => $logId,
+                'profile_id' => $id,
+                'action' => 'moved_to_trash',
+                'actor' => mb_substr($actor, 0, 80),
+                'details' => 'Chuyển hồ sơ vào thùng rác. Hệ thống sẽ tự động xóa vĩnh viễn sau 30 ngày.',
+                'created_at' => $now,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[move_to_trash DB error] ' . $e->getMessage());
+        }
     }
 
     // JSON file fallback
     $profiles = admin_student_profiles_load_file();
+    $foundJson = false;
     foreach ($profiles as &$p) {
         if (($p['id'] ?? '') === $id) {
             $p['previousStatus'] = $previousStatus;
@@ -1312,16 +1717,24 @@ function admin_student_profile_move_to_trash(string $id, string $actor = 'Admin'
             $p['deletedAt'] = $now;
             $p['updatedAt'] = $now;
             $p['auditLogs'][] = [
-                'id' => admin_student_profile_generate_id(),
+                'id' => $logId,
                 'action' => 'moved_to_trash',
                 'actor' => $actor,
                 'details' => 'Chuyển hồ sơ vào thùng rác. Hệ thống sẽ tự động xóa vĩnh viễn sau 30 ngày.',
                 'createdAt' => $now,
             ];
+            $foundJson = true;
             break;
         }
     }
     unset($p);
+    if (!$foundJson) {
+        $existing['previousStatus'] = $previousStatus;
+        $existing['status'] = 'trash';
+        $existing['deletedAt'] = $now;
+        $existing['updatedAt'] = $now;
+        $profiles[] = $existing;
+    }
     admin_student_profiles_save_file($profiles);
 
     try {
@@ -1368,35 +1781,47 @@ function admin_student_profile_restore(string $id, string $actor = 'Admin'): ?ar
         : 'tiep_nhan';
     $fullName = $existing['fullName'];
     $studentCode = $existing['studentCode'];
+    $logId = admin_student_profile_generate_id();
 
     $database = admin_student_profiles_database();
     if ($database !== null) {
-        $stmt = $database->prepare(
-            'UPDATE student_profiles SET status = :status, deleted_at = NULL, previous_status = NULL, updated_at = :updated_at WHERE id = :id'
-        );
-        $stmt->execute([
-            'id' => $id,
-            'status' => $restoreStatus,
-            'updated_at' => $now,
-        ]);
+        try {
+            $cols = admin_student_profiles_table_columns($database);
+            if (isset($cols['deleted_at'], $cols['previous_status'])) {
+                $stmt = $database->prepare(
+                    'UPDATE student_profiles SET status = :status, deleted_at = NULL, previous_status = NULL, updated_at = :updated_at WHERE id = :id'
+                );
+            } else {
+                $stmt = $database->prepare(
+                    'UPDATE student_profiles SET status = :status, updated_at = :updated_at WHERE id = :id'
+                );
+            }
+            $stmt->execute([
+                'id' => $id,
+                'status' => $restoreStatus,
+                'updated_at' => $now,
+            ]);
 
-        $logId = admin_student_profile_generate_id();
-        $logStmt = $database->prepare(
-            'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
-             VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
-        );
-        $logStmt->execute([
-            'id' => $logId,
-            'profile_id' => $id,
-            'action' => 'restored',
-            'actor' => $actor,
-            'details' => "Khôi phục hồ sơ học viên từ thùng rác về trạng thái '{$restoreStatus}'.",
-            'created_at' => $now,
-        ]);
+            $logStmt = $database->prepare(
+                'INSERT INTO student_profile_audit_logs (id, profile_id, action, actor, details, created_at)
+                 VALUES (:id, :profile_id, :action, :actor, :details, :created_at)'
+            );
+            $logStmt->execute([
+                'id' => $logId,
+                'profile_id' => $id,
+                'action' => 'restored',
+                'actor' => mb_substr($actor, 0, 80),
+                'details' => "Khôi phục hồ sơ học viên từ thùng rác về trạng thái '{$restoreStatus}'.",
+                'created_at' => $now,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[restore DB error] ' . $e->getMessage());
+        }
     }
 
     // JSON file fallback
     $profiles = admin_student_profiles_load_file();
+    $foundJson = false;
     foreach ($profiles as &$p) {
         if (($p['id'] ?? '') === $id) {
             $p['status'] = $restoreStatus;
@@ -1404,16 +1829,24 @@ function admin_student_profile_restore(string $id, string $actor = 'Admin'): ?ar
             $p['previousStatus'] = null;
             $p['updatedAt'] = $now;
             $p['auditLogs'][] = [
-                'id' => admin_student_profile_generate_id(),
+                'id' => $logId,
                 'action' => 'restored',
                 'actor' => $actor,
                 'details' => "Khôi phục hồ sơ học viên từ thùng rác về trạng thái '{$restoreStatus}'.",
                 'createdAt' => $now,
             ];
+            $foundJson = true;
             break;
         }
     }
     unset($p);
+    if (!$foundJson) {
+        $existing['status'] = $restoreStatus;
+        $existing['deletedAt'] = null;
+        $existing['previousStatus'] = null;
+        $existing['updatedAt'] = $now;
+        $profiles[] = $existing;
+    }
     admin_student_profiles_save_file($profiles);
 
     try {
@@ -1461,14 +1894,18 @@ function admin_student_profile_delete_permanent(string $id, string $actor = 'Adm
 
     $database = admin_student_profiles_database();
     if ($database !== null) {
-        $delFiles = $database->prepare('DELETE FROM student_profile_files WHERE profile_id = :id');
-        $delFiles->execute(['id' => $id]);
+        try {
+            $delFiles = $database->prepare('DELETE FROM student_profile_files WHERE profile_id = :id');
+            $delFiles->execute(['id' => $id]);
 
-        $delLogs = $database->prepare('DELETE FROM student_profile_audit_logs WHERE profile_id = :id');
-        $delLogs->execute(['id' => $id]);
+            $delLogs = $database->prepare('DELETE FROM student_profile_audit_logs WHERE profile_id = :id');
+            $delLogs->execute(['id' => $id]);
 
-        $delProf = $database->prepare('DELETE FROM student_profiles WHERE id = :id');
-        $delProf->execute(['id' => $id]);
+            $delProf = $database->prepare('DELETE FROM student_profiles WHERE id = :id');
+            $delProf->execute(['id' => $id]);
+        } catch (Throwable $e) {
+            error_log('[delete_permanent DB error] ' . $e->getMessage());
+        }
     }
 
     // JSON file fallback
@@ -1500,25 +1937,29 @@ function admin_student_profile_delete_permanent(string $id, string $actor = 'Adm
 
 function admin_student_profiles_empty_trash(string $actor = 'Admin'): int
 {
-    $count = 0;
+    $trashIds = [];
     $database = admin_student_profiles_database();
     if ($database !== null) {
-        $stmt = $database->query("SELECT id FROM student_profiles WHERE status = 'trash'");
-        $rows = $stmt ? $stmt->fetchAll() : [];
-        foreach ($rows as $r) {
-            if (admin_student_profile_delete_permanent((string) $r['id'], $actor)) {
-                $count++;
+        try {
+            $stmt = $database->query("SELECT id FROM student_profiles WHERE status = 'trash'");
+            $rows = $stmt ? $stmt->fetchAll() : [];
+            foreach ($rows as $r) {
+                $trashIds[(string) $r['id']] = true;
             }
-        }
-        return $count;
+        } catch (Throwable) {}
     }
 
     $profiles = admin_student_profiles_load_file();
     foreach ($profiles as $p) {
-        if (($p['status'] ?? '') === 'trash') {
-            if (admin_student_profile_delete_permanent((string) $p['id'], $actor)) {
-                $count++;
-            }
+        if (($p['status'] ?? '') === 'trash' && !empty($p['id'])) {
+            $trashIds[(string) $p['id']] = true;
+        }
+    }
+
+    $count = 0;
+    foreach (array_keys($trashIds) as $id) {
+        if (admin_student_profile_delete_permanent($id, $actor)) {
+            $count++;
         }
     }
     return $count;

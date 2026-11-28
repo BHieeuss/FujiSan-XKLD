@@ -268,33 +268,38 @@ function admin_database_ensure_schema(PDO $database): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
 
-    // Migration: Thêm cột deleted_at và previous_status cho chức năng Thùng rác hồ sơ học viên (30 ngày tự động xóa)
+    // Migration: Đảm bảo đầy đủ các cột mở rộng của bảng student_profiles (thùng rác, mã đăng ký, phân công, thời điểm nộp)
+    $studentProfileExtraCols = [
+        'deleted_at'          => 'DATETIME NULL DEFAULT NULL',
+        'previous_status'     => 'VARCHAR(32) NULL DEFAULT NULL',
+        'registration_code'   => 'VARCHAR(32) NULL DEFAULT NULL',
+        'progress_percent'    => 'INT NOT NULL DEFAULT 45',
+        'assigned_to'         => 'VARCHAR(64) NULL DEFAULT NULL',
+        'assigned_staff_name' => 'VARCHAR(120) NULL DEFAULT NULL',
+        'notes'               => 'TEXT NULL',
+        'submitted_at'        => 'DATETIME NULL DEFAULT NULL',
+    ];
+    foreach ($studentProfileExtraCols as $colName => $colDef) {
+        try {
+            $existing = $database->query("SHOW COLUMNS FROM student_profiles LIKE '{$colName}'")->fetch();
+            if (!is_array($existing)) {
+                $database->exec("ALTER TABLE student_profiles ADD COLUMN {$colName} {$colDef}");
+            }
+        } catch (Throwable $alterError) {
+            error_log("[VieJap db migration student_profiles] Could not add column {$colName}: " . $alterError->getMessage());
+        }
+    }
     try {
-        $database->exec("ALTER TABLE student_profiles ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL");
+        $idxDel = $database->query("SHOW INDEX FROM student_profiles WHERE Key_name = 'student_profiles_deleted_at_index'")->fetch();
+        if (!is_array($idxDel)) {
+            $database->exec("CREATE INDEX student_profiles_deleted_at_index ON student_profiles (deleted_at)");
+        }
     } catch (Throwable) {}
     try {
-        $database->exec("ALTER TABLE student_profiles ADD COLUMN previous_status VARCHAR(32) NULL DEFAULT NULL");
-    } catch (Throwable) {}
-    try {
-        $database->exec("CREATE INDEX student_profiles_deleted_at_index ON student_profiles (deleted_at)");
-    } catch (Throwable) {}
-    try {
-        $database->exec("ALTER TABLE student_profiles ADD COLUMN registration_code VARCHAR(32) NULL DEFAULT NULL");
-    } catch (Throwable) {}
-    try {
-        $database->exec("CREATE INDEX student_profiles_reg_code_index ON student_profiles (registration_code)");
-    } catch (Throwable) {}
-    try {
-        $database->exec("ALTER TABLE student_profiles ADD COLUMN progress_percent INT NOT NULL DEFAULT 45");
-    } catch (Throwable) {}
-    try {
-        $database->exec("ALTER TABLE student_profiles ADD COLUMN assigned_to VARCHAR(64) NULL DEFAULT NULL");
-    } catch (Throwable) {}
-    try {
-        $database->exec("ALTER TABLE student_profiles ADD COLUMN assigned_staff_name VARCHAR(120) NULL DEFAULT NULL");
-    } catch (Throwable) {}
-    try {
-        $database->exec("ALTER TABLE student_profiles ADD COLUMN notes TEXT NULL DEFAULT NULL");
+        $idxReg = $database->query("SHOW INDEX FROM student_profiles WHERE Key_name = 'student_profiles_reg_code_index'")->fetch();
+        if (!is_array($idxReg)) {
+            $database->exec("CREATE INDEX student_profiles_reg_code_index ON student_profiles (registration_code)");
+        }
     } catch (Throwable) {}
 
     $statement = $database->prepare(

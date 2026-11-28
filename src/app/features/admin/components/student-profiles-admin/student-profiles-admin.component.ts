@@ -177,7 +177,24 @@ export class StudentProfilesAdminComponent implements OnInit, OnDestroy {
       this.errorMessage = error instanceof Error ? error.message : 'Không thể tải danh sách hồ sơ.';
     } finally {
       this.loading = false;
+      this.cdr.markForCheck();
     }
+  }
+
+  getStatusMeta(status?: string): { label: string; badgeClass: string; icon: string } {
+    if (status && status in this.statusMap) {
+      return this.statusMap[status as StudentProfileStatus];
+    }
+    return this.statusMap['tiep_nhan'];
+  }
+
+  formatSafeDate(value?: string | null): string {
+    if (!value || value.startsWith('0000-00-00')) return '---';
+    const normalized = value.includes(' ') && !value.includes('T') ? value.replace(' ', 'T') : value;
+    const d = new Date(normalized);
+    if (Number.isNaN(d.getTime())) return value;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
   onPageChange(page: number): void {

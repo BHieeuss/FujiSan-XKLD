@@ -56,12 +56,12 @@ if ($wbSize < 1 || $wbSize > MAX_WORKBOOK_SIZE || !is_uploaded_file($wbTmp)) {
 
 validate_workbook($wbTmp);
 
-// Validate optional CV PDF (Sơ yếu lý lịch PDF)
-$hasCvPdf = isset($_FILES['cvPdf']) && is_array($_FILES['cvPdf']) && ($_FILES['cvPdf']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+// Validate optional CV PDF (Sơ yếu lý lịch PDF - hỗ trợ cả cvPdf và cv_pdf)
+$cvPdfUpload = $_FILES['cvPdf'] ?? ($_FILES['cv_pdf'] ?? null);
+$hasCvPdf = is_array($cvPdfUpload) && ($cvPdfUpload['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
 $cvPdfTmp = '';
 $cvPdfSize = 0;
 if ($hasCvPdf) {
-    $cvPdfUpload = $_FILES['cvPdf'];
     $cvPdfSize = (int) ($cvPdfUpload['size'] ?? 0);
     $cvPdfTmp = (string) ($cvPdfUpload['tmp_name'] ?? '');
     if ($cvPdfSize > 0 && $cvPdfSize <= MAX_PDF_SIZE && is_uploaded_file($cvPdfTmp)) {
@@ -74,13 +74,13 @@ if ($hasCvPdf) {
     }
 }
 
-// Validate optional PDF document (Tài liệu đính kèm)
-$hasPdf = isset($_FILES['documentPdf']) && is_array($_FILES['documentPdf']) && ($_FILES['documentPdf']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+// Validate optional PDF document (Tài liệu đính kèm - hỗ trợ cả documentPdf và document_pdf)
+$pdfUpload = $_FILES['documentPdf'] ?? ($_FILES['document_pdf'] ?? null);
+$hasPdf = is_array($pdfUpload) && ($pdfUpload['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
 $pdfTmp = '';
 $pdfSize = 0;
 $pdfOrigName = '';
 if ($hasPdf) {
-    $pdfUpload = $_FILES['documentPdf'];
     $pdfSize = (int) ($pdfUpload['size'] ?? 0);
     $pdfTmp = (string) ($pdfUpload['tmp_name'] ?? '');
     $pdfOrigName = (string) ($pdfUpload['name'] ?? 'tai-lieu.pdf');
@@ -128,21 +128,34 @@ if (empty($formData['idNumber'])) {
     $formData['idNumber'] = $idNumber;
 }
 
-// Check if student profile already exists to link correctly and prevent duplicates
+// Check if active student profile already exists to link correctly without hijacking unrelated or trashed records
 $existingProfile = null;
 $allProfiles = admin_student_profiles_load_file();
-foreach ($allProfiles as $p) {
-    if (($phone !== '' && !empty($p['phone']) && $p['phone'] === $phone) ||
-        ($idNumber !== '' && !empty($p['idNumber']) && $p['idNumber'] === $idNumber)) {
-        $existingProfile = $p;
-        break;
+if ($idNumber !== '') {
+    foreach ($allProfiles as $p) {
+        if (($p['status'] ?? '') === 'trash') continue;
+        if (!empty($p['idNumber']) && $p['idNumber'] === $idNumber) {
+            if (strlen($idNumber) >= 6 || mb_strtolower(trim((string) ($p['fullName'] ?? ''))) === mb_strtolower($fullName)) {
+                $existingProfile = $p;
+                break;
+            }
+        }
+    }
+}
+if ($existingProfile === null && strlen($phone) >= 7) {
+    foreach ($allProfiles as $p) {
+        if (($p['status'] ?? '') === 'trash') continue;
+        if (!empty($p['phone']) && $p['phone'] === $phone && admin_student_profile_same_identity($p, $fullName, $idNumber)) {
+            $existingProfile = $p;
+            break;
+        }
     }
 }
 $database = admin_student_profiles_database();
-if ($existingProfile === null && $database !== null) {
+if ($existingProfile === null && $database !== null && strlen($idNumber) >= 6) {
     try {
-        $stmt = $database->prepare('SELECT id, student_code FROM student_profiles WHERE (phone = :p AND phone != "") OR (id_number = :idnum AND id_number != "") LIMIT 1');
-        $stmt->execute(['p' => $phone, 'idnum' => $idNumber]);
+        $stmt = $database->prepare("SELECT id, student_code FROM student_profiles WHERE id_number = :idnum AND id_number != '' AND status != 'trash' LIMIT 1");
+        $stmt->execute(['idnum' => $idNumber]);
         $row = $stmt->fetch();
         if ($row) {
             $existingProfile = ['id' => $row['id'], 'studentCode' => $row['student_code']];
@@ -221,6 +234,9 @@ if ($hasPhoto && $photoTmp !== '') {
     }
 }
 
+$progressPercent = isset($_POST['progressPercent']) ? (int) $_POST['progressPercent'] : 45;
+if ($progressPercent <= 0) $progressPercent = 45;
+
 // Create profile record in database / json store
 $profilePayload = [
     'fullName' => $fullName,
@@ -228,6 +244,7 @@ $profilePayload = [
     'phone' => $phone,
     'idNumber' => $idNumber,
     'address' => $address ?: ($formData['address'] ?? ''),
+    'progressPercent' => $progressPercent,
     'data' => $formData,
 ];
 

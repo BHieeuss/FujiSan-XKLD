@@ -135,10 +135,7 @@ export class AdminPage implements OnInit, OnDestroy {
 
   selectSection(section: AdminSection, id?: string): void {
     this.activeSection = section;
-    const queryParams: Record<string, string> = { section };
-    if (id) {
-      queryParams['id'] = id;
-    }
+    const queryParams: Record<string, string | null> = { section, id: id ?? null };
 
     this.router.navigate([], {
       relativeTo: this.route,

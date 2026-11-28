@@ -156,12 +156,12 @@
                 <span class="progress-text">{{ p.progressPercent || 0 }}%</span>
               </div>
             </td>
-            <td>{{ p.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+            <td>{{ formatSafeDate(p.submittedAt || p.createdAt) }}</td>
             <td>
               <div class="status-cell-wrap">
-                <span class="status-badge" [ngClass]="statusMap[p.status].badgeClass">
-                  <i [class]="statusMap[p.status].icon"></i>
-                  {{ statusMap[p.status].label }}
+                <span class="status-badge" [ngClass]="getStatusMeta(p.status).badgeClass">
+                  <i [class]="getStatusMeta(p.status).icon"></i>
+                  {{ getStatusMeta(p.status).label }}
                 </span>
                 <span class="days-remaining-badge" *ngIf="p.status === 'trash' && p.daysRemaining !== null && p.daysRemaining !== undefined">
                   <i class="fas fa-clock"></i> Còn {{ p.daysRemaining }} ngày
@@ -236,9 +236,9 @@
           <span *ngIf="p.registrationCode" class="reg-code-badge-sm">
             <i class="fas fa-ticket-simple"></i> {{ p.registrationCode }}
           </span>
-          <span class="status-badge" [ngClass]="statusMap[p.status].badgeClass">
-            <i [class]="statusMap[p.status].icon"></i>
-            {{ statusMap[p.status].label }}
+          <span class="status-badge" [ngClass]="getStatusMeta(p.status).badgeClass">
+            <i [class]="getStatusMeta(p.status).icon"></i>
+            {{ getStatusMeta(p.status).label }}
           </span>
         </div>
         <h3 class="student-name">{{ p.fullName }}</h3>
@@ -247,7 +247,7 @@
           <div><i class="fas fa-id-card"></i> {{ p.idNumber }}</div>
           <div><i class="fas fa-cake-candles"></i> {{ p.birthDate || '---' }}</div>
           <div><i class="fas fa-location-dot"></i> {{ p.address || '---' }}</div>
-          <div><i class="fas fa-clock"></i> {{ p.createdAt | date: 'dd/MM/yyyy HH:mm' }}</div>
+          <div><i class="fas fa-clock"></i> {{ formatSafeDate(p.submittedAt || p.createdAt) }}</div>
         </div>
         <div class="card-progress-bar-wrap">
           <div class="card-progress-header">

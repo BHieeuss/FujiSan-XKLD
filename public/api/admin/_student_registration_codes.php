@@ -321,52 +321,63 @@ function admin_student_registration_code_create(array $input, string $adminName 
 
     $id = 'src-' . date('ymd') . '-' . substr(bin2hex(random_bytes(4)), 0, 6);
 
-    // Link to existing student profile if available
+    // Link to existing active student profile ONLY when phone & name match cleanly (never hijack trashed or differently named students)
     $existingStudentId = '';
     $existingStudentCode = '';
-    try {
-        $allProfiles = admin_student_profiles_load_file();
-        foreach ($allProfiles as &$p) {
-            $pPhone = trim((string) ($p['phone'] ?? ''));
-            $pName = trim((string) ($p['fullName'] ?? ''));
-            if (($phone !== '' && $pPhone === $phone) || (mb_strtolower($pName) === mb_strtolower($studentName) && $phone !== '')) {
-                $existingStudentId = (string) $p['id'];
-                $existingStudentCode = (string) ($p['studentCode'] ?? '');
-                $p['registrationCode'] = $code;
-                $p['registrationCodeId'] = $id;
-                $p['updatedAt'] = date('Y-m-d H:i:s');
-                break;
+    if ($phone !== '') {
+        try {
+            $allProfiles = admin_student_profiles_load_file();
+            foreach ($allProfiles as &$p) {
+                if (($p['status'] ?? '') === 'trash') {
+                    continue;
+                }
+                $pPhone = trim((string) ($p['phone'] ?? ''));
+                $pName = trim((string) ($p['fullName'] ?? ''));
+                if ($pPhone === $phone && ($pName === '' || mb_strtolower($pName) === mb_strtolower($studentName))) {
+                    $existingStudentId = (string) $p['id'];
+                    $existingStudentCode = (string) ($p['studentCode'] ?? '');
+                    $p['registrationCode'] = $code;
+                    $p['registrationCodeId'] = $id;
+                    $p['updatedAt'] = date('Y-m-d H:i:s');
+                    break;
+                }
+            }
+            unset($p);
+            if ($existingStudentId !== '') {
+                admin_student_profiles_save_file($allProfiles);
+            }
+        } catch (Throwable) {}
+
+        // Also check MySQL if not found in JSON
+        if ($existingStudentId === '') {
+            $database = admin_student_profiles_database();
+            if ($database !== null) {
+                try {
+                    $stmt = $database->prepare("SELECT id, student_code, full_name FROM student_profiles WHERE status != 'trash' AND phone = :phone AND phone != '' LIMIT 5");
+                    $stmt->execute(['phone' => $phone]);
+                    foreach ($stmt->fetchAll() as $row) {
+                        $rName = trim((string) ($row['full_name'] ?? ''));
+                        if ($rName === '' || mb_strtolower($rName) === mb_strtolower($studentName)) {
+                            $existingStudentId = (string) $row['id'];
+                            $existingStudentCode = (string) $row['student_code'];
+                            break;
+                        }
+                    }
+                } catch (Throwable) {}
             }
         }
-        unset($p);
+
         if ($existingStudentId !== '') {
-            admin_student_profiles_save_file($allProfiles);
-        }
-    } catch (Throwable) {}
-
-    // Also check MySQL if not found in JSON
-    if ($existingStudentId === '') {
-        $database = admin_student_profiles_database();
-        if ($database !== null) {
-            try {
-                $stmt = $database->prepare('SELECT id, student_code FROM student_profiles WHERE (phone = :phone AND phone != "") LIMIT 1');
-                $stmt->execute(['phone' => $phone]);
-                $row = $stmt->fetch();
-                if ($row) {
-                    $existingStudentId = (string) $row['id'];
-                    $existingStudentCode = (string) $row['student_code'];
-                }
-            } catch (Throwable) {}
-        }
-    }
-
-    if ($existingStudentId !== '') {
-        $database = admin_student_profiles_database();
-        if ($database !== null) {
-            try {
-                $upStmt = $database->prepare('UPDATE student_profiles SET registration_code = :code, updated_at = :up WHERE id = :id');
-                $upStmt->execute(['code' => $code, 'up' => date('Y-m-d H:i:s'), 'id' => $existingStudentId]);
-            } catch (Throwable) {}
+            $database = admin_student_profiles_database();
+            if ($database !== null) {
+                try {
+                    $cols = admin_student_profiles_table_columns($database);
+                    if (empty($cols) || isset($cols['registration_code'])) {
+                        $upStmt = $database->prepare('UPDATE student_profiles SET registration_code = :code, updated_at = :up WHERE id = :id');
+                        $upStmt->execute(['code' => $code, 'up' => date('Y-m-d H:i:s'), 'id' => $existingStudentId]);
+                    }
+                } catch (Throwable) {}
+            }
         }
     }
 
@@ -1206,17 +1217,8 @@ function student_registration_submit(string $codeId, string $sessionToken, array
 
     // Save profile into existing student profiles system
     $now = date('c');
-    $fullName = clean_text($postData['fullName'] ?? $codeItem['studentName'] ?? '', 120);
-    $phone = clean_text($postData['phone'] ?? $codeItem['phone'] ?? '', 30);
-    $idNumber = clean_text($postData['idNumber'] ?? '', 30);
-    $birthDate = clean_text($postData['birthDate'] ?? '', 20);
-    $address = clean_text($postData['address'] ?? '', 255);
-    $progressPercent = isset($postData['progressPercent'])
-        ? (int) $postData['progressPercent']
-        : (isset($_POST['progressPercent']) ? (int) $_POST['progressPercent'] : (int) ($codeItem['progressPercent'] ?? 45));
-    if ($progressPercent <= 0) $progressPercent = 45;
 
-    // Decode full form data
+    // Decode full form data first so top-level fallbacks always have complete data
     $formData = [];
     $rawFormData = $postData['data'] ?? ($_POST['data'] ?? null);
     if (is_string($rawFormData)) {
@@ -1231,27 +1233,65 @@ function student_registration_submit(string $codeId, string $sessionToken, array
         $formData = $codeItem['draftData'];
     }
 
-    // Find target profile ID if one already exists across JSON and MySQL
+    $fullName = clean_text($postData['fullName'] ?? '', 120);
+    if ($fullName === '') {
+        $fullName = clean_text($formData['fullName'] ?? ($codeItem['studentName'] ?? ''), 120);
+    }
+    $phone = clean_text($postData['phone'] ?? '', 30);
+    if ($phone === '') {
+        $phone = clean_text($formData['phone'] ?? ($codeItem['phone'] ?? ''), 30);
+    }
+    $idNumber = clean_text($postData['idNumber'] ?? '', 30);
+    if ($idNumber === '') {
+        $idNumber = clean_text($formData['idNumber'] ?? '', 30);
+    }
+    $birthDate = clean_text($postData['birthDate'] ?? '', 20);
+    if ($birthDate === '') {
+        $birthDate = clean_text($formData['birthDate'] ?? '', 20);
+    }
+    $address = clean_text($postData['address'] ?? '', 255);
+    if ($address === '') {
+        $address = clean_text($formData['address'] ?? '', 255);
+    }
+
+    $progressPercent = isset($postData['progressPercent'])
+        ? (int) $postData['progressPercent']
+        : (isset($_POST['progressPercent']) ? (int) $_POST['progressPercent'] : (int) ($codeItem['progressPercent'] ?? 45));
+    if ($progressPercent <= 0) $progressPercent = 45;
+
+    // Find target profile ID if one already exists across JSON and MySQL (consistent with upsert_submission identity matching)
     $existingStudentId = trim((string) ($codeItem['studentId'] ?? ''));
     $existingStudentCode = trim((string) ($codeItem['studentCode'] ?? ''));
 
     if ($existingStudentId === '') {
         $allProfiles = admin_student_profiles_load_file();
         foreach ($allProfiles as $p) {
-            if ($phone !== '' && !empty($p['phone']) && $p['phone'] === $phone) {
-                $existingStudentId = (string) $p['id'];
-                $existingStudentCode = (string) ($p['studentCode'] ?? '');
-                break;
-            }
-            if ($idNumber !== '' && !empty($p['idNumber']) && $p['idNumber'] === $idNumber) {
-                $existingStudentId = (string) $p['id'];
-                $existingStudentCode = (string) ($p['studentCode'] ?? '');
-                break;
-            }
             if (($p['registrationCode'] ?? '') === $codeItem['code']) {
                 $existingStudentId = (string) $p['id'];
                 $existingStudentCode = (string) ($p['studentCode'] ?? '');
                 break;
+            }
+        }
+        if ($existingStudentId === '' && $idNumber !== '') {
+            foreach ($allProfiles as $p) {
+                if (($p['status'] ?? '') === 'trash') continue;
+                if (!empty($p['idNumber']) && $p['idNumber'] === $idNumber) {
+                    if (strlen($idNumber) >= 6 || mb_strtolower(trim((string) ($p['fullName'] ?? ''))) === mb_strtolower($fullName)) {
+                        $existingStudentId = (string) $p['id'];
+                        $existingStudentCode = (string) ($p['studentCode'] ?? '');
+                        break;
+                    }
+                }
+            }
+        }
+        if ($existingStudentId === '' && strlen($phone) >= 7) {
+            foreach ($allProfiles as $p) {
+                if (($p['status'] ?? '') === 'trash') continue;
+                if (!empty($p['phone']) && $p['phone'] === $phone && admin_student_profile_same_identity($p, $fullName, $idNumber)) {
+                    $existingStudentId = (string) $p['id'];
+                    $existingStudentCode = (string) ($p['studentCode'] ?? '');
+                    break;
+                }
             }
         }
     }
@@ -1260,18 +1300,26 @@ function student_registration_submit(string $codeId, string $sessionToken, array
         $database = admin_student_profiles_database();
         if ($database !== null) {
             try {
-                $stmt = $database->prepare(
-                    'SELECT id, student_code FROM student_profiles WHERE (phone = :p1 AND phone != "") OR (id_number = :p2 AND id_number != "") OR (registration_code = :p3 AND registration_code != "") LIMIT 1'
-                );
-                $stmt->execute([
-                    'p1' => $phone,
-                    'p2' => $idNumber,
-                    'p3' => $codeItem['code'],
-                ]);
-                $dbRow = $stmt->fetch();
-                if ($dbRow) {
-                    $existingStudentId = (string) $dbRow['id'];
-                    $existingStudentCode = (string) $dbRow['student_code'];
+                $cols = admin_student_profiles_table_columns($database);
+                $hasRegCol = empty($cols) || isset($cols['registration_code']);
+                $conds = [];
+                $params = [];
+                if ($hasRegCol) {
+                    $conds[] = "(registration_code = :p_reg AND registration_code != '')";
+                    $params['p_reg'] = $codeItem['code'];
+                }
+                if (strlen($idNumber) >= 6) {
+                    $conds[] = "(id_number = :p_id AND id_number != '' AND status != 'trash')";
+                    $params['p_id'] = $idNumber;
+                }
+                if (!empty($conds)) {
+                    $stmt = $database->prepare('SELECT id, student_code FROM student_profiles WHERE ' . implode(' OR ', $conds) . ' LIMIT 1');
+                    $stmt->execute($params);
+                    $dbRow = $stmt->fetch();
+                    if ($dbRow) {
+                        $existingStudentId = (string) $dbRow['id'];
+                        $existingStudentCode = (string) $dbRow['student_code'];
+                    }
                 }
             } catch (Throwable) {}
         }

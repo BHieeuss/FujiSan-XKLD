@@ -43,6 +43,7 @@ export interface StudentProfileSummary {
   daysRemaining?: number | null;
   assignedTo?: string;
   assignedStaffName?: string;
+  submittedAt?: string;
   createdAt: string;
   updatedAt: string;
   files: StudentProfileFile[];
