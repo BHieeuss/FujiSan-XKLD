@@ -405,6 +405,35 @@ export class EventsAdminComponent implements OnInit {
     return map[fmt] || fmt;
   }
 
+  getCompactFormatLabel(fmt: EventDisplayFormat): string {
+    const map: Record<EventDisplayFormat, string> = {
+      popup_center: 'Popup giữa',
+      popup_corner: 'Popup góc',
+      top_bar: 'Thanh tin',
+      index_banner: 'Banner',
+      floating_button: 'Nút nổi',
+      list: 'Danh sách',
+    };
+    return map[fmt] || fmt;
+  }
+
+  getFormatIcon(fmt: EventDisplayFormat): string {
+    const map: Record<EventDisplayFormat, string> = {
+      popup_center: 'fas fa-window-restore',
+      popup_corner: 'fas fa-envelope-open-text',
+      top_bar: 'fas fa-heading',
+      index_banner: 'fas fa-image',
+      floating_button: 'fas fa-circle-dot',
+      list: 'fas fa-list-check',
+    };
+    return map[fmt] || 'fas fa-bullhorn';
+  }
+
+  getAllFormatsTooltip(formats: EventDisplayFormat[]): string {
+    if (!formats || formats.length === 0) return '';
+    return formats.map((f) => this.getFormatLabel(f)).join(' · ');
+  }
+
   getPositionLabel(position: string): string {
     const map: Record<string, string> = {
       below_hero: 'Ngay dưới Hero Section (Đầu trang chủ)',

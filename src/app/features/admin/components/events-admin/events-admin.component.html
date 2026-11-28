@@ -101,7 +101,8 @@
       <div class="toolbar-filters">
         <!-- Filter by Category -->
         <div class="filter-item">
-          <select [(ngModel)]="selectedCategory" (change)="onFilterChange()" class="filter-select">
+          <select [(ngModel)]="selectedCategory" (change)="onFilterChange()" class="filter-select"
+            title="Lọc theo danh mục sự kiện" aria-label="Lọc theo danh mục sự kiện">
             <option value="all">Tất cả danh mục</option>
             @for (cat of categories; track cat.id) {
             <option [value]="cat.id">{{ cat.name }}</option>
@@ -111,7 +112,8 @@
 
         <!-- Filter by Status -->
         <div class="filter-item">
-          <select [(ngModel)]="selectedStatus" (change)="onFilterChange()" class="filter-select">
+          <select [(ngModel)]="selectedStatus" (change)="onFilterChange()" class="filter-select"
+            title="Lọc theo trạng thái sự kiện" aria-label="Lọc theo trạng thái sự kiện">
             <option value="all">Tất cả trạng thái</option>
             <option value="published">Đang hiển thị</option>
             <option value="scheduled">Đã lên lịch</option>
@@ -123,7 +125,8 @@
 
         <!-- Filter by Format -->
         <div class="filter-item">
-          <select [(ngModel)]="selectedFormat" (change)="onFilterChange()" class="filter-select">
+          <select [(ngModel)]="selectedFormat" (change)="onFilterChange()" class="filter-select"
+            title="Lọc theo hình thức hiển thị" aria-label="Lọc theo hình thức hiển thị">
             <option value="all">Tất cả hình thức</option>
             <option value="popup_center">Popup giữa</option>
             <option value="popup_corner">Popup góc</option>
@@ -155,117 +158,111 @@
         }
       </div>
       } @else {
-      <div class="table-responsive">
+      <!-- Desktop / Wide Table View (5 gọn cột, không tràn ngang) -->
+      <div class="table-responsive desktop-events-view">
         <table class="events-table">
           <thead>
             <tr>
-              <th class="col-thumb">ẢNH</th>
-              <th class="col-title">TÊN SỰ KIỆN & TIÊU ĐỀ</th>
-              <th class="col-category">DANH MỤC</th>
-              <th class="col-formats">HÌNH THỨC HIỂN THỊ</th>
-              <th class="col-schedule">LỊCH HIỂN THỊ</th>
-              <th class="col-status-metrics">TRẠNG THÁI & HIỆU QUẢ</th>
-              <th class="col-actions">THAO TÁC</th>
+              <th class="col-event">Sự kiện</th>
+              <th class="col-formats">Kênh hiển thị</th>
+              <th class="col-schedule">Lịch chạy</th>
+              <th class="col-status-metrics">Trạng thái &amp; Hiệu quả</th>
+              <th class="col-actions">Thao tác</th>
             </tr>
           </thead>
           <tbody>
             @for (ev of events; track ev.id) {
             <tr class="event-row" [class.row-ended]="ev.status === 'ended'">
-              <!-- Thumbnail -->
-              <td class="col-thumb">
-                <div class="thumb-wrap">
-                  <img [src]="getCoverImageUrl(ev.coverImage)" (error)="onImageError($event)" alt="Ảnh sự kiện" [alt]="ev.title" />
-                </div>
-              </td>
-
-              <!-- Title & Meta -->
-              <td class="col-title">
-                <div class="title-meta-group">
-                  <strong class="event-name" (click)="openEditModal(ev)" [title]="ev.title">
-                    {{ ev.title }}
-                  </strong>
-                  @if (ev.displayTitle && ev.displayTitle !== ev.title) {
-                  <span class="display-title" [title]="ev.displayTitle">
-                    <i class="fas fa-fire text-primary"></i> {{ ev.displayTitle }}
-                  </span>
-                  }
-                  <div class="event-sub-info">
-                    <span class="event-code">
-                      <i class="fas fa-tag"></i> {{ ev.code }}
-                    </span>
-                    @if (ev.linkToActivity) {
-                    <span class="activity-badge" title="Đã liên kết với Góc hoạt động">
-                      <i class="fas fa-link"></i> Góc hoạt động
+              <!-- Event: Thumbnail + Title + Compact Meta -->
+              <td class="col-event">
+                <div class="event-identity">
+                  <div class="thumb-wrap">
+                    <img [src]="getCoverImageUrl(ev.coverImage)" (error)="onImageError($event)" [alt]="ev.title" />
+                  </div>
+                  <div class="title-meta-group">
+                    <button type="button" class="event-name-btn" (click)="openEditModal(ev)" [title]="ev.title">
+                      {{ ev.title }}
+                    </button>
+                    @if (ev.displayTitle && ev.displayTitle !== ev.title) {
+                    <span class="display-title" [title]="ev.displayTitle">
+                      {{ ev.displayTitle }}
                     </span>
                     }
+                    <div class="event-sub-info">
+                      <span class="event-code">{{ ev.code }}</span>
+                      <span class="meta-sep">·</span>
+                      <span class="category-text">{{ ev.categoryName }}</span>
+                      @if (ev.linkToActivity) {
+                      <span class="meta-sep">·</span>
+                      <span class="activity-link-tag" title="Đã liên kết Góc hoạt động">
+                        <i class="fas fa-link" aria-hidden="true"></i> Góc hoạt động
+                      </span>
+                      }
+                    </div>
                   </div>
                 </div>
               </td>
 
-              <!-- Category -->
-              <td class="col-category">
-                <span class="category-pill">{{ ev.categoryName }}</span>
-              </td>
-
-              <!-- Formats -->
+              <!-- Formats: Max 2 compact chips + overflow count -->
               <td class="col-formats">
-                <div class="positions-pill-list">
-                  @for (fmt of ev.displayFormats; track fmt) {
-                  <span class="pos-pill" [class]="'pill-' + fmt">
-                    <i [class]="fmt === 'popup_center' ? 'fas fa-window-restore' :
-                                fmt === 'popup_corner' ? 'fas fa-envelope-open-text' :
-                                fmt === 'top_bar' ? 'fas fa-heading' :
-                                fmt === 'index_banner' ? 'fas fa-image' :
-                                fmt === 'floating_button' ? 'fas fa-circle-dot' : 'fas fa-list-check'"></i>
-                    {{ getFormatLabel(fmt) }}
+                <div class="positions-pill-list" [title]="getAllFormatsTooltip(ev.displayFormats)">
+                  @for (fmt of ev.displayFormats.slice(0, 2); track fmt) {
+                  <span class="pos-pill">
+                    <i [class]="getFormatIcon(fmt)" aria-hidden="true"></i>
+                    <span>{{ getCompactFormatLabel(fmt) }}</span>
                   </span>
+                  }
+                  @if (ev.displayFormats.length > 2) {
+                  <span class="pos-pill pos-more">+{{ ev.displayFormats.length - 2 }}</span>
                   }
                 </div>
               </td>
 
-              <!-- Schedule -->
+              <!-- Schedule: Single-line dates with tabular numerals -->
               <td class="col-schedule">
                 <div class="schedule-info">
-                  <span class="date-start" title="Thời gian bắt đầu">
-                    <i class="fas fa-calendar-check text-success"></i>
-                    {{ ev.schedule.startDate | date : 'dd/MM/yyyy HH:mm' }}
+                  <span class="date-line date-start" title="Bắt đầu">
+                    <i class="fas fa-play" aria-hidden="true"></i>
+                    <span>{{ ev.schedule.startDate | date : 'dd/MM/yy HH:mm' }}</span>
                   </span>
                   @if (ev.schedule.endDate) {
-                  <span class="date-end" title="Thời gian kết thúc">
-                    <i class="fas fa-calendar-xmark text-muted"></i>
-                    {{ ev.schedule.endDate | date : 'dd/MM/yyyy HH:mm' }}
+                  <span class="date-line date-end" title="Kết thúc">
+                    <i class="fas fa-stop" aria-hidden="true"></i>
+                    <span>{{ ev.schedule.endDate | date : 'dd/MM/yy HH:mm' }}</span>
                   </span>
                   }
                 </div>
               </td>
 
-              <!-- Status, Priority & Metrics (Gộp 3 cột) -->
+              <!-- Status & Analytics -->
               <td class="col-status-metrics">
                 <div class="status-metrics-group">
                   <div class="status-priority-row">
                     <button type="button" class="status-badge-btn" [class]="getStatusBadgeClass(ev.status)"
-                      (click)="togglePublish(ev)" [title]="ev.status === 'published' ? 'Bấm để tạm dừng' : 'Bấm để xuất bản'">
-                      <i [class]="ev.status === 'published' ? 'fas fa-circle-check' :
-                                  ev.status === 'scheduled' ? 'fas fa-clock' :
-                                  ev.status === 'paused' ? 'fas fa-circle-pause' :
-                                  ev.status === 'ended' ? 'fas fa-circle-xmark' : 'fas fa-file-pen'"></i>
+                      (click)="togglePublish(ev)" [disabled]="!auth.hasPermission('events.update')"
+                      [title]="ev.status === 'published' ? 'Bấm để tạm dừng' : 'Bấm để xuất bản'">
+                      <span class="status-dot" aria-hidden="true"></span>
                       <span>{{ getStatusLabel(ev.status) }}</span>
                     </button>
-                    <span class="priority-badge" [class]="'priority-' + ev.delivery.priorityLevel" title="Mức độ ưu tiên">
-                      {{ getPriorityLabel(ev.delivery.priorityLevel) }}
-                      <small>(#{{ ev.delivery.priorityOrder }})</small>
+                    <span class="priority-text" [class]="'priority-' + ev.delivery.priorityLevel"
+                      [title]="'Ưu tiên: ' + getPriorityLabel(ev.delivery.priorityLevel) + ' (#' + ev.delivery.priorityOrder + ')'">
+                      #{{ ev.delivery.priorityOrder }}
+                      @if (ev.delivery.priorityLevel === 'high') {
+                      · Quan trọng
+                      }
                     </span>
                   </div>
                   <div class="metrics-row">
-                    <span class="metric-item" title="Lượt xem / hiển thị">
-                      <i class="fas fa-eye"></i> {{ ev.analytics.views | number }}
+                    <span class="metric-item" title="Lượt hiển thị">
+                      <i class="fas fa-eye" aria-hidden="true"></i> {{ ev.analytics.views | number }}
                     </span>
-                    <span class="metric-dot">·</span>
-                    <span class="metric-item text-primary" title="Lượt nhấn / chuyển đổi">
-                      <i class="fas fa-arrow-pointer"></i> {{ ev.analytics.clicks | number }}
+                    <span class="metric-sep">·</span>
+                    <span class="metric-item" title="Lượt nhấp">
+                      <i class="fas fa-arrow-pointer" aria-hidden="true"></i> {{ ev.analytics.clicks | number }}
                     </span>
-                    <span class="metric-ctr-badge" title="Tỷ lệ click CTR">
-                      CTR {{ calculateCTR(ev.analytics.clicks, ev.analytics.views) }}
+                    <span class="metric-sep">·</span>
+                    <span class="metric-ctr" title="Tỷ lệ nhấn CTR">
+                      {{ calculateCTR(ev.analytics.clicks, ev.analytics.views) }} CTR
                     </span>
                   </div>
                 </div>
@@ -275,20 +272,23 @@
               <td class="col-actions">
                 <div class="actions-group">
                   @if (auth.hasPermission('events.update')) {
-                  <button type="button" class="btn-action btn-edit" (click)="openEditModal(ev)" title="Chỉnh sửa sự kiện">
-                    <i class="fas fa-pen-to-square"></i>
+                  <button type="button" class="btn-action btn-edit" (click)="openEditModal(ev)"
+                    title="Chỉnh sửa sự kiện" aria-label="Chỉnh sửa sự kiện">
+                    <i class="fas fa-pen-to-square" aria-hidden="true"></i>
                   </button>
                   }
 
                   @if (auth.hasPermission('events.create')) {
-                  <button type="button" class="btn-action btn-copy" (click)="duplicateEvent(ev)" title="Nhân bản sự kiện">
-                    <i class="fas fa-copy"></i>
+                  <button type="button" class="btn-action btn-copy" (click)="duplicateEvent(ev)"
+                    title="Nhân bản sự kiện" aria-label="Nhân bản sự kiện">
+                    <i class="fas fa-copy" aria-hidden="true"></i>
                   </button>
                   }
 
                   @if (auth.hasPermission('events.delete')) {
-                  <button type="button" class="btn-action btn-delete" (click)="confirmDelete(ev)" title="Xóa sự kiện">
-                    <i class="fas fa-trash-can"></i>
+                  <button type="button" class="btn-action btn-delete" (click)="confirmDelete(ev)"
+                    title="Xóa sự kiện" aria-label="Xóa sự kiện">
+                    <i class="fas fa-trash-can" aria-hidden="true"></i>
                   </button>
                   }
                 </div>
@@ -297,6 +297,86 @@
             }
           </tbody>
         </table>
+      </div>
+
+      <!-- Mobile / Compact Card View (<= 960px) -->
+      <div class="mobile-events-view">
+        @for (ev of events; track ev.id) {
+        <article class="mobile-event-card" [class.row-ended]="ev.status === 'ended'">
+          <div class="mobile-card-head">
+            <div class="thumb-wrap">
+              <img [src]="getCoverImageUrl(ev.coverImage)" (error)="onImageError($event)" [alt]="ev.title" />
+            </div>
+            <div class="mobile-title-block">
+              <div class="mobile-top-meta">
+                <span class="event-code">{{ ev.code }}</span>
+                <button type="button" class="status-badge-btn" [class]="getStatusBadgeClass(ev.status)"
+                  (click)="togglePublish(ev)" [disabled]="!auth.hasPermission('events.update')">
+                  <span class="status-dot" aria-hidden="true"></span>
+                  <span>{{ getStatusLabel(ev.status) }}</span>
+                </button>
+              </div>
+              <button type="button" class="event-name-btn" (click)="openEditModal(ev)">
+                {{ ev.title }}
+              </button>
+              <div class="mobile-sub-meta">
+                <span>{{ ev.categoryName }}</span>
+                <span>· #{{ ev.delivery.priorityOrder }}</span>
+                @if (ev.linkToActivity) {
+                <span>· Góc hoạt động</span>
+                }
+              </div>
+            </div>
+          </div>
+
+          <div class="mobile-card-body">
+            <div class="positions-pill-list" [title]="getAllFormatsTooltip(ev.displayFormats)">
+              @for (fmt of ev.displayFormats.slice(0, 3); track fmt) {
+              <span class="pos-pill">
+                <i [class]="getFormatIcon(fmt)" aria-hidden="true"></i>
+                <span>{{ getCompactFormatLabel(fmt) }}</span>
+              </span>
+              }
+              @if (ev.displayFormats.length > 3) {
+              <span class="pos-pill pos-more">+{{ ev.displayFormats.length - 3 }}</span>
+              }
+            </div>
+
+            <div class="mobile-metrics-schedule">
+              <span class="schedule-compact">
+                <i class="fas fa-calendar" aria-hidden="true"></i>
+                {{ ev.schedule.startDate | date : 'dd/MM/yy' }}
+                @if (ev.schedule.endDate) {
+                – {{ ev.schedule.endDate | date : 'dd/MM/yy' }}
+                }
+              </span>
+              <span class="metrics-compact">
+                <i class="fas fa-eye" aria-hidden="true"></i> {{ ev.analytics.views | number }}
+                · <i class="fas fa-arrow-pointer" aria-hidden="true"></i> {{ ev.analytics.clicks | number }}
+                ({{ calculateCTR(ev.analytics.clicks, ev.analytics.views) }})
+              </span>
+            </div>
+          </div>
+
+          <div class="mobile-card-actions">
+            @if (auth.hasPermission('events.update')) {
+            <button type="button" class="btn-mobile-act" (click)="openEditModal(ev)">
+              <i class="fas fa-pen-to-square" aria-hidden="true"></i> Sửa
+            </button>
+            }
+            @if (auth.hasPermission('events.create')) {
+            <button type="button" class="btn-mobile-act" (click)="duplicateEvent(ev)">
+              <i class="fas fa-copy" aria-hidden="true"></i> Nhân bản
+            </button>
+            }
+            @if (auth.hasPermission('events.delete')) {
+            <button type="button" class="btn-mobile-act act-danger" (click)="confirmDelete(ev)">
+              <i class="fas fa-trash-can" aria-hidden="true"></i> Xóa
+            </button>
+            }
+          </div>
+        </article>
+        }
       </div>
 
       <div class="pagination-footer">
