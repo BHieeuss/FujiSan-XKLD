@@ -70,6 +70,15 @@
   <div class="detail-view-hero">
     <div class="hero-header-line">
       <div class="hero-badges">
+        @if (selectedOrder.status === 'published' && selectedOrder.displayNumber != null) {
+        <span class="order-seq-badge" title="Số thứ tự tự động dựa theo thời gian đăng đơn">
+          <i class="fas fa-hashtag"></i> Đơn số {{ selectedOrder.displayNumber }}
+        </span>
+        } @else {
+        <span class="order-seq-badge is-draft" title="Bản nháp chưa đánh số">
+          Chưa đánh số
+        </span>
+        }
         <span class="order-code-badge">{{ selectedOrder.orderCode || selectedOrder.id }}</span>
         <span class="status-pill" [class.status-published]="selectedOrder.status === 'published'"
           [class.status-draft]="selectedOrder.status === 'draft'">
@@ -84,6 +93,9 @@
         }
       </div>
       <div class="hero-meta-dates">
+        @if (selectedOrder.publishedAt) {
+        <span><i class="fas fa-bullhorn"></i> Đăng: {{ selectedOrder.publishedAt | date: 'dd/MM/yyyy HH:mm' }}</span>
+        }
         <span><i class="fas fa-calendar-plus"></i> Tạo: {{ selectedOrder.createdAt | date: 'dd/MM/yyyy HH:mm' }}</span>
         <span><i class="fas fa-clock-rotate-left"></i> Sửa: {{ selectedOrder.updatedAt | date: 'dd/MM/yyyy HH:mm'
           }}</span>
@@ -254,6 +266,17 @@
           <span class="info-val text-info font-semibold">{{ selectedOrder.departureMonth }}</span>
         </div>
         }
+
+        <div class="info-item">
+          <span class="info-label">Số thứ tự &amp; thời điểm đăng:</span>
+          @if (selectedOrder.status === 'published' && selectedOrder.displayNumber != null) {
+          <strong class="info-val text-primary">
+            Số #{{ selectedOrder.displayNumber }} · {{ (selectedOrder.publishedAt || selectedOrder.createdAt) | date: 'dd/MM/yyyy HH:mm' }}
+          </strong>
+          } @else {
+          <span class="info-val text-muted">Chưa đăng tuyển (Bản nháp — chưa cấp số)</span>
+          }
+        </div>
 
         <div class="info-item">
           <span class="info-label">Thời điểm tạo đơn:</span>
@@ -643,7 +666,13 @@
       <div class="stat-content">
         <span class="stat-label">Đang tuyển dụng</span>
         <strong class="stat-number text-success">{{ publishedCount }}</strong>
-        <small class="stat-hint">Hiển thị trực tiếp trên web</small>
+        <small class="stat-hint">
+          @if (publishedCount > 0) {
+          Đánh số #1 – #{{ publishedCount }} theo thời gian đăng
+          } @else {
+          Hiển thị trực tiếp trên web
+          }
+        </small>
       </div>
     </div>
 
@@ -694,7 +723,7 @@
       <div class="search-input-wrap">
         <i class="fas fa-magnifying-glass search-icon"></i>
         <input type="text" [(ngModel)]="searchTerm" (ngModelChange)="onFilterChange()"
-          placeholder="Tìm theo mã đơn, tiêu đề, công ty, ngành nghề, địa điểm Nhật Bản..." class="search-input" />
+          placeholder="Tìm theo số (#1, #2...), mã đơn, tiêu đề, công ty, ngành nghề, địa điểm..." class="search-input" />
         @if (searchTerm) {
         <button type="button" class="btn-clear-search" (click)="searchTerm = ''; onFilterChange()" title="Xóa tìm kiếm" aria-label="Xóa nội dung tìm kiếm">
           <i class="fas fa-xmark" aria-hidden="true"></i>
@@ -728,7 +757,9 @@
       <div class="filter-select-wrap">
         <label for="filterSortSelect">Sắp xếp:</label>
         <select id="filterSortSelect" name="filterSortSelect" title="Sắp xếp danh sách đơn hàng" aria-label="Sắp xếp danh sách đơn hàng" [(ngModel)]="sortBy" (change)="onFilterChange()">
-          <option value="updated_desc">Mới cập nhật nhất</option>
+          <option value="number_asc">Số thứ tự (1 → N · Mới đăng)</option>
+          <option value="number_desc">Số thứ tự (N → 1 · Đăng sớm)</option>
+          <option value="updated_desc">Nổi bật &amp; Mới cập nhật</option>
           <option value="updated_asc">Cũ nhất trước</option>
           <option value="code_asc">Mã đơn hàng (A-Z)</option>
           <option value="title_asc">Tiêu đề (A-Z)</option>
@@ -875,10 +906,11 @@
         <table class="orders-modern-table">
           <thead>
             <tr>
-              <th class="col-thumb-code">MÃ & ẢNH BÌA</th>
-              <th class="col-title">ĐƠN HÀNG & CÔNG TY</th>
-              <th class="col-category">NGÀNH NGHỀ & ĐỊA ĐIỂM</th>
-              <th class="col-recruitment">TUYỂN DỤNG & LƯƠNG</th>
+              <th class="col-order-number" title="Số thứ tự tự động theo thời gian đăng đơn (#1 = mới đăng nhất)">SỐ</th>
+              <th class="col-thumb-code">MÃ &amp; ẢNH BÌA</th>
+              <th class="col-title">ĐƠN HÀNG &amp; CÔNG TY</th>
+              <th class="col-category">NGÀNH NGHỀ &amp; ĐỊA ĐIỂM</th>
+              <th class="col-recruitment">TUYỂN DỤNG &amp; LƯƠNG</th>
               <th class="col-schedule">TIẾN ĐỘ</th>
               <th class="col-status">TRẠNG THÁI</th>
               <th class="col-actions text-right">THAO TÁC</th>
@@ -889,6 +921,22 @@
             @let cat = getCategory(order);
             <tr class="order-table-row clickable-row" (click)="openDetailModal(order)"
               [class.featured-row]="order.isFeatured">
+              <!-- SỐ THỨ TỰ TỰ ĐỘNG THEO THỜI GIAN ĐĂNG ĐƠN -->
+              <td class="col-order-number">
+                @if (order.status === 'published' && order.displayNumber != null) {
+                <div class="order-seq-cell"
+                  [title]="'Đơn số #' + order.displayNumber + ' · Đăng lúc ' + ((order.publishedAt || order.createdAt) | date : 'dd/MM/yyyy HH:mm')">
+                  <span class="seq-badge" [class.seq-top]="order.displayNumber === 1">#{{ order.displayNumber }}</span>
+                  <span class="seq-date">{{ (order.publishedAt || order.createdAt) | date : 'dd/MM/yy' }}</span>
+                </div>
+                } @else {
+                <div class="order-seq-cell" title="Bản nháp chưa đánh số — Xuất bản để tự động cấp số">
+                  <span class="seq-badge seq-unassigned">Nháp</span>
+                  <span class="seq-date">—</span>
+                </div>
+                }
+              </td>
+
               <!-- MÃ ĐƠN & ẢNH BÌA (Trình bày gọn đẹp theo chuẩn Quản lý góc hoạt động) -->
               <td class="col-thumb-code">
                 <div class="order-thumb-cell">
@@ -982,12 +1030,29 @@
               </td>
 
               <!-- TRẠNG THÁI -->
-              <td class="col-status">
+              <td class="col-status" (click)="$event.stopPropagation()">
+                @if (canApprove() || canUpdate()) {
+                <button type="button" class="status-pill status-toggle-btn"
+                  [class.status-published]="order.status === 'published'"
+                  [class.status-draft]="order.status === 'draft'"
+                  [disabled]="statusChangingId === order.id"
+                  (click)="toggleStatus(order, $event)"
+                  [attr.aria-label]="order.status === 'published' ? 'Đang tuyển - Bấm để chuyển về Bản nháp' : 'Bản nháp - Bấm để Xuất bản và cấp số'"
+                  [title]="order.status === 'published' ? 'Đang hiển thị · Bấm để chuyển về Bản nháp' : 'Bản nháp · Bấm để Xuất bản và cấp Số #1'">
+                  @if (statusChangingId === order.id) {
+                  <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+                  } @else {
+                  <span class="status-dot" aria-hidden="true"></span>
+                  }
+                  <span>{{ order.status === 'published' ? 'Đang tuyển' : 'Bản nháp' }}</span>
+                </button>
+                } @else {
                 <span class="status-pill" [class.status-published]="order.status === 'published'"
                   [class.status-draft]="order.status === 'draft'">
-                  <span class="status-dot"></span>
+                  <span class="status-dot" aria-hidden="true"></span>
                   {{ order.status === 'published' ? 'Đang tuyển' : 'Bản nháp' }}
                 </span>
+                }
               </td>
 
               <!-- THAO TÁC -->
@@ -1109,11 +1174,16 @@
           <img [src]="order.imageUrl" alt="Ảnh đơn hàng" class="card-banner-img"
             (error)="useFallbackImage($event, order)" />
           <div class="card-banner-overlay">
-            <span class="status-pill status-pill-glass" [class.status-published]="order.status === 'published'"
-              [class.status-draft]="order.status === 'draft'">
-              <span class="status-dot"></span>
-              {{ order.status === 'published' ? 'Đang tuyển' : 'Nháp' }}
-            </span>
+            <div class="card-overlay-left">
+              @if (order.status === 'published' && order.displayNumber != null) {
+              <span class="card-seq-pill" title="Số thứ tự theo thời gian đăng">#{{ order.displayNumber }}</span>
+              }
+              <span class="status-pill status-pill-glass" [class.status-published]="order.status === 'published'"
+                [class.status-draft]="order.status === 'draft'">
+                <span class="status-dot"></span>
+                {{ order.status === 'published' ? 'Đang tuyển' : 'Nháp' }}
+              </span>
+            </div>
 
             <span class="card-order-code">
               {{ order.orderCode || order.id.slice(0, 8) }}
@@ -1169,7 +1239,9 @@
 
           <div class="card-meta-row">
             <span><i class="fas fa-users"></i> {{ order.quantity || '---' }} ({{ order.gender || 'Nam/Nữ' }})</span>
-            @if (order.interviewDate) {
+            @if (order.status === 'published') {
+            <span><i class="fas fa-clock"></i> Đăng: {{ (order.publishedAt || order.createdAt) | date : 'dd/MM/yy' }}</span>
+            } @else if (order.interviewDate) {
             <span><i class="fas fa-calendar-check"></i> PV: {{ order.interviewDate }}</span>
             }
           </div>
@@ -1372,6 +1444,7 @@
                   [checked]="isAllTrashSelected"
                   (change)="toggleSelectAllTrash($event)"
                   title="Chọn tất cả đơn hàng trang này"
+                  aria-label="Chọn tất cả đơn hàng trong thùng rác trang này"
                 />
               </th>
               <th class="col-thumb">Ảnh / Poster</th>
@@ -1392,6 +1465,8 @@
                     type="checkbox"
                     [checked]="isTrashSelected(order.id)"
                     (change)="toggleSelectTrash(order.id)"
+                    [title]="'Chọn đơn ' + (order.orderCode || order.id)"
+                    [attr.aria-label]="'Chọn đơn ' + (order.orderCode || order.id)"
                   />
                 </td>
                 <td class="col-thumb">

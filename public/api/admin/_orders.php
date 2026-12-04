@@ -58,6 +58,7 @@ function admin_job_order_seed_data(): array
             'status' => 'published',
             'isFeatured' => true,
             'createdAt' => $createdAt,
+            'publishedAt' => '2026-10-31 10:00:00',
             'updatedAt' => '2026-10-31 10:00:00',
         ],
         [
@@ -103,6 +104,7 @@ function admin_job_order_seed_data(): array
             'status' => 'published',
             'isFeatured' => true,
             'createdAt' => $createdAt,
+            'publishedAt' => '2026-10-30 14:20:00',
             'updatedAt' => '2026-10-30 14:20:00',
         ],
         [
@@ -148,6 +150,7 @@ function admin_job_order_seed_data(): array
             'status' => 'published',
             'isFeatured' => false,
             'createdAt' => $createdAt,
+            'publishedAt' => '2026-10-29 09:15:00',
             'updatedAt' => '2026-10-29 09:15:00',
         ],
         [
@@ -193,6 +196,7 @@ function admin_job_order_seed_data(): array
             'status' => 'published',
             'isFeatured' => false,
             'createdAt' => $createdAt,
+            'publishedAt' => '2026-10-28 11:30:00',
             'updatedAt' => '2026-10-28 11:30:00',
         ],
         [
@@ -288,22 +292,252 @@ function admin_job_order_seed_data(): array
     ];
 }
 
+function admin_job_order_existing_columns(PDO $database, bool $refresh = false): array
+{
+    static $cached = null;
+    if (!$refresh && is_array($cached)) {
+        return $cached;
+    }
+
+    $cols = [];
+    try {
+        $colQuery = $database->query('SHOW COLUMNS FROM job_orders');
+        if ($colQuery) {
+            while ($row = $colQuery->fetch(PDO::FETCH_ASSOC)) {
+                $fieldName = strtolower((string) ($row['Field'] ?? ''));
+                if ($fieldName !== '') {
+                    $cols[$fieldName] = true;
+                }
+            }
+        }
+    } catch (Throwable) {
+    }
+
+    $cached = $cols;
+    return $cols;
+}
+
+function admin_job_orders_select_sql(PDO $database): string
+{
+    $existingCols = admin_job_order_existing_columns($database);
+    $extraSelect = '';
+    if (empty($existingCols) || isset($existingCols['published_at'])) {
+        $extraSelect .= ', published_at';
+    }
+    if (empty($existingCols) || isset($existingCols['display_number'])) {
+        $extraSelect .= ', display_number';
+    }
+
+    return 'SELECT id, image_url, poster_url, order_code, title, category, location, salary,
+                   age_range, summary, requirements, departure_month, status, is_featured,
+                   created_at, updated_at,
+                   company, job_type, quantity, gender, education, japanese_level, contract_term,
+                   interview_date, specific_work, work_environment, working_hours, holidays,
+                   experience, health_requirements, basic_salary, take_home_salary, overtime,
+                   allowances, bonus, insurance, accommodation, meals, transport, other_benefits,
+                   post_content, facebook_content, post_template_id, post_blocks, gallery_images,
+                   deleted_at, deleted_by, previous_status' . $extraSelect . '
+            FROM job_orders';
+}
+
+function admin_job_order_timestamp_value(?string $dateValue): int
+{
+    $raw = trim((string) ($dateValue ?? ''));
+    if ($raw === '') {
+        return 0;
+    }
+    $ts = strtotime($raw);
+    return $ts === false ? 0 : $ts;
+}
+
+/**
+ * So sánh 2 đơn đang tuyển để đánh số thứ tự (#1 = đăng mới nhất).
+ */
+function admin_job_orders_compare_for_numbering(array $left, array $right): int
+{
+    $leftPub = !empty($left['publishedAt']) ? (string) $left['publishedAt'] : (string) ($left['createdAt'] ?? '');
+    $rightPub = !empty($right['publishedAt']) ? (string) $right['publishedAt'] : (string) ($right['createdAt'] ?? '');
+
+    $leftTs = admin_job_order_timestamp_value($leftPub);
+    $rightTs = admin_job_order_timestamp_value($rightPub);
+    if ($leftTs !== $rightTs) {
+        return $rightTs <=> $leftTs;
+    }
+
+    $leftNum = isset($left['displayNumber']) && is_numeric($left['displayNumber']) ? (int) $left['displayNumber'] : PHP_INT_MAX;
+    $rightNum = isset($right['displayNumber']) && is_numeric($right['displayNumber']) ? (int) $right['displayNumber'] : PHP_INT_MAX;
+    if ($leftNum !== $rightNum) {
+        return $leftNum <=> $rightNum;
+    }
+
+    $leftUpdTs = admin_job_order_timestamp_value((string) ($left['updatedAt'] ?? ''));
+    $rightUpdTs = admin_job_order_timestamp_value((string) ($right['updatedAt'] ?? ''));
+    if ($leftUpdTs !== $rightUpdTs) {
+        return $rightUpdTs <=> $leftUpdTs;
+    }
+
+    $leftCreatedTs = admin_job_order_timestamp_value((string) ($left['createdAt'] ?? ''));
+    $rightCreatedTs = admin_job_order_timestamp_value((string) ($right['createdAt'] ?? ''));
+    if ($leftCreatedTs !== $rightCreatedTs) {
+        return $rightCreatedTs <=> $leftCreatedTs;
+    }
+
+    return strcmp((string) ($left['id'] ?? ''), (string) ($right['id'] ?? ''));
+}
+
+/**
+ * Tính lại chuỗi số 1, 2, 3... liền mạch cho toàn bộ đơn đang tuyển (published).
+ * Đơn bản nháp (draft) hoặc trong thùng rác (trash) có displayNumber = null.
+ */
+function admin_job_orders_compute_sequence(array $orders): array
+{
+    $publishedIndices = [];
+    foreach ($orders as $idx => $order) {
+        if (($order['status'] ?? '') === 'published') {
+            $publishedIndices[] = $idx;
+        }
+    }
+
+    usort($publishedIndices, static function (int $idxA, int $idxB) use ($orders): int {
+        return admin_job_orders_compare_for_numbering($orders[$idxA], $orders[$idxB]);
+    });
+
+    $rankByIndex = [];
+    $seq = 1;
+    foreach ($publishedIndices as $idx) {
+        $rankByIndex[$idx] = $seq;
+        $seq++;
+    }
+
+    $map = [];
+    foreach ($orders as $idx => $order) {
+        $status = (string) ($order['status'] ?? 'draft');
+        $id = (string) ($order['id'] ?? '');
+        if ($status === 'published') {
+            $num = $rankByIndex[$idx];
+            $pubAt = !empty($order['publishedAt'])
+                ? (string) $order['publishedAt']
+                : (!empty($order['createdAt']) ? (string) $order['createdAt'] : date('Y-m-d H:i:s'));
+            $orders[$idx]['displayNumber'] = $num;
+            $orders[$idx]['publishedAt'] = $pubAt;
+        } elseif ($status === 'draft') {
+            $orders[$idx]['displayNumber'] = null;
+            $orders[$idx]['publishedAt'] = null;
+        } else {
+            // Đơn trong thùng rác bỏ khỏi chuỗi số nhưng vẫn giữ publishedAt gốc để khôi phục nếu cần
+            $orders[$idx]['displayNumber'] = null;
+        }
+
+        if ($id !== '') {
+            $map[$id] = [
+                'displayNumber' => $orders[$idx]['displayNumber'],
+                'publishedAt' => $orders[$idx]['publishedAt'] ?? null,
+            ];
+        }
+    }
+
+    return ['orders' => $orders, 'map' => $map];
+}
+
+function admin_job_orders_attach_display_numbers(array $orders): array
+{
+    $computed = admin_job_orders_compute_sequence($orders);
+    return $computed['orders'];
+}
+
+/**
+ * Đồng bộ đánh số lại toàn bộ đơn hàng vào CSDL MySQL và file JSON dự phòng.
+ */
+function admin_job_orders_resequence(): array
+{
+    $dbMap = null;
+    $database = admin_job_orders_database();
+    if ($database !== null) {
+        try {
+            $cols = admin_job_order_existing_columns($database);
+            $selectCols = 'id, status, created_at, updated_at';
+            if (isset($cols['published_at'])) {
+                $selectCols .= ', published_at';
+            }
+            if (isset($cols['display_number'])) {
+                $selectCols .= ', display_number';
+            }
+            $rows = $database->query("SELECT {$selectCols} FROM job_orders")->fetchAll();
+            $normalizedRows = [];
+            foreach ($rows as $r) {
+                $normalizedRows[] = [
+                    'id' => (string) $r['id'],
+                    'status' => (string) ($r['status'] ?? 'draft'),
+                    'createdAt' => (string) ($r['created_at'] ?? ''),
+                    'updatedAt' => (string) ($r['updated_at'] ?? ''),
+                    'publishedAt' => !empty($r['published_at']) ? (string) $r['published_at'] : null,
+                    'displayNumber' => isset($r['display_number']) && is_numeric($r['display_number']) ? (int) $r['display_number'] : null,
+                ];
+            }
+
+            $computedDb = admin_job_orders_compute_sequence($normalizedRows);
+            $dbMap = $computedDb['map'];
+
+            $hasPubCol = isset($cols['published_at']);
+            $hasNumCol = isset($cols['display_number']);
+            if ($hasPubCol || $hasNumCol) {
+                $origById = [];
+                foreach ($normalizedRows as $origRow) {
+                    $origById[$origRow['id']] = $origRow;
+                }
+
+                $setParts = [];
+                if ($hasNumCol) {
+                    $setParts[] = 'display_number = :display_number';
+                }
+                if ($hasPubCol) {
+                    $setParts[] = 'published_at = :published_at';
+                }
+                $updStmt = $database->prepare('UPDATE job_orders SET ' . implode(', ', $setParts) . ' WHERE id = :id');
+
+                foreach ($computedDb['orders'] as $updatedRow) {
+                    $rowId = $updatedRow['id'];
+                    $prev = $origById[$rowId] ?? [];
+                    $numChanged = ($prev['displayNumber'] ?? null) !== $updatedRow['displayNumber'];
+                    $pubChanged = ($prev['publishedAt'] ?? null) !== ($updatedRow['publishedAt'] ?? null);
+                    if (!$numChanged && !$pubChanged) {
+                        continue;
+                    }
+                    $params = ['id' => $rowId];
+                    if ($hasNumCol) {
+                        $params['display_number'] = $updatedRow['displayNumber'];
+                    }
+                    if ($hasPubCol) {
+                        $params['published_at'] = $updatedRow['publishedAt'];
+                    }
+                    $updStmt->execute($params);
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[VieJap order resequence db error] ' . $e->getMessage());
+        }
+    }
+
+    $jsonMap = [];
+    try {
+        $fileOrders = admin_job_order_load_file();
+        $computedFile = admin_job_orders_compute_sequence($fileOrders);
+        $jsonMap = $computedFile['map'];
+        admin_job_order_save_file($computedFile['orders']);
+    } catch (Throwable $e) {
+        error_log('[VieJap order resequence file error] ' . $e->getMessage());
+    }
+
+    return $dbMap ?? $jsonMap;
+}
+
 function admin_job_orders_list(bool $includeDrafts = false, bool $includeTrash = false, bool $onlyTrash = false): array
 {
     admin_job_orders_purge_expired_trash();
 
     $database = admin_job_orders_database();
     if ($database !== null) {
-        $sql = 'SELECT id, image_url, poster_url, order_code, title, category, location, salary,
-                       age_range, summary, requirements, departure_month, status, is_featured,
-                       created_at, updated_at,
-                       company, job_type, quantity, gender, education, japanese_level, contract_term,
-                       interview_date, specific_work, work_environment, working_hours, holidays,
-                       experience, health_requirements, basic_salary, take_home_salary, overtime,
-                       allowances, bonus, insurance, accommodation, meals, transport, other_benefits,
-                       post_content, facebook_content, post_template_id, post_blocks, gallery_images,
-                       deleted_at, deleted_by, previous_status
-                FROM job_orders';
+        $sql = admin_job_orders_select_sql($database);
         if ($onlyTrash) {
             $sql .= " WHERE status = 'trash'";
         } elseif (!$includeTrash) {
@@ -315,7 +549,8 @@ function admin_job_orders_list(bool $includeDrafts = false, bool $includeTrash =
         }
         $sql .= ' ORDER BY is_featured DESC, updated_at DESC';
         $rows = $database->query($sql)->fetchAll();
-        return array_map('admin_job_order_from_database', $rows);
+        $orders = array_map('admin_job_order_from_database', $rows);
+        return $onlyTrash ? $orders : admin_job_orders_attach_display_numbers($orders);
     }
 
     $orders = admin_job_order_load_file();
@@ -338,7 +573,7 @@ function admin_job_orders_list(bool $includeDrafts = false, bool $includeTrash =
         }
     }
     usort($orders, 'admin_job_order_compare');
-    return $orders;
+    return $onlyTrash ? $orders : admin_job_orders_attach_display_numbers($orders);
 }
 
 function admin_job_order_to_slug(string $text): string
@@ -367,16 +602,7 @@ function admin_job_order_find(string $id, bool $includeDrafts = false, bool $inc
     $database = admin_job_orders_database();
     if ($database !== null) {
         if ($isHexId) {
-            $sql = 'SELECT id, image_url, poster_url, order_code, title, category, location, salary,
-                           age_range, summary, requirements, departure_month, status, is_featured,
-                           created_at, updated_at,
-                           company, job_type, quantity, gender, education, japanese_level, contract_term,
-                           interview_date, specific_work, work_environment, working_hours, holidays,
-                           experience, health_requirements, basic_salary, take_home_salary, overtime,
-                           allowances, bonus, insurance, accommodation, meals, transport, other_benefits,
-                           post_content, facebook_content, post_template_id, post_blocks, gallery_images,
-                           deleted_at, deleted_by, previous_status
-                    FROM job_orders WHERE id = :id';
+            $sql = admin_job_orders_select_sql($database) . ' WHERE id = :id';
             if ($includeTrash) {
                 // Cho phép tìm cả đơn trong thùng rác
             } elseif (!$includeDrafts) {
@@ -388,7 +614,15 @@ function admin_job_order_find(string $id, bool $includeDrafts = false, bool $inc
             $statement->execute(['id' => $id]);
             $order = $statement->fetch();
             if (is_array($order)) {
-                return admin_job_order_from_database($order);
+                $mapped = admin_job_order_from_database($order);
+                if (($mapped['status'] ?? '') === 'published' && ($mapped['displayNumber'] ?? null) === null) {
+                    $seqMap = admin_job_orders_resequence();
+                    if (isset($seqMap[$mapped['id']])) {
+                        $mapped['displayNumber'] = $seqMap[$mapped['id']]['displayNumber'];
+                        $mapped['publishedAt'] = $seqMap[$mapped['id']]['publishedAt'];
+                    }
+                }
+                return $mapped;
             }
         }
 
@@ -412,12 +646,54 @@ function admin_job_order_find(string $id, bool $includeDrafts = false, bool $inc
     return null;
 }
 
+function admin_job_order_next_published_at(): string
+{
+    $nowTs = time();
+    $maxTs = 0;
+
+    $database = admin_job_orders_database();
+    if ($database !== null) {
+        try {
+            $cols = admin_job_order_existing_columns($database);
+            $colExpr = isset($cols['published_at'])
+                ? 'COALESCE(published_at, created_at)'
+                : 'created_at';
+            $row = $database->query("SELECT MAX({$colExpr}) FROM job_orders WHERE status IN ('published', 'trash')")->fetchColumn();
+            if ($row) {
+                $maxTs = max($maxTs, admin_job_order_timestamp_value((string) $row));
+            }
+        } catch (Throwable) {
+        }
+    } else {
+        try {
+            foreach (admin_job_order_load_file() as $item) {
+                $st = (string) ($item['status'] ?? '');
+                if ($st === 'published' || $st === 'trash') {
+                    $pub = !empty($item['publishedAt']) ? (string) $item['publishedAt'] : (string) ($item['createdAt'] ?? '');
+                    $maxTs = max($maxTs, admin_job_order_timestamp_value($pub));
+                }
+            }
+        } catch (Throwable) {
+        }
+    }
+
+    $nextTs = $maxTs >= $nowTs ? ($maxTs + 1) : $nowTs;
+    return date('Y-m-d H:i:s', $nextTs);
+}
+
 function admin_job_order_create(array $payload): array
 {
     $order = admin_job_order_normalize_payload($payload);
     $order['id'] = bin2hex(random_bytes(12));
     $order['createdAt'] = date('Y-m-d H:i:s');
     $order['updatedAt'] = $order['createdAt'];
+    if ($order['status'] === 'published') {
+        $order['publishedAt'] = admin_job_order_next_published_at();
+        $order['displayNumber'] = 0; // Đứng đầu nếu trùng giây đăng
+    } else {
+        $order['publishedAt'] = null;
+        $order['displayNumber'] = null;
+    }
 
     $database = admin_job_orders_database();
     if ($database !== null) {
@@ -435,6 +711,14 @@ function admin_job_order_create(array $payload): array
         admin_job_order_save_file($orders);
     } catch (Throwable $fileError) {
         error_log('[VieJap order create file error] ' . $fileError->getMessage());
+    }
+
+    $seqMap = admin_job_orders_resequence();
+    if (isset($seqMap[$order['id']])) {
+        $order['displayNumber'] = $seqMap[$order['id']]['displayNumber'];
+        $order['publishedAt'] = $seqMap[$order['id']]['publishedAt'];
+    } elseif ($order['status'] === 'published') {
+        $order['displayNumber'] = 1;
     }
 
     try {
@@ -496,10 +780,31 @@ function admin_job_order_update(string $id, array $payload): ?array
     }
 
     $targetId = (string) $existing['id'];
+    $now = date('Y-m-d H:i:s');
+    $wasPublished = ($existing['status'] ?? '') === 'published';
     $order = admin_job_order_normalize_payload($payload, $existing);
     $order['id'] = $targetId;
-    $order['createdAt'] = $existing['createdAt'] ?? date('Y-m-d H:i:s');
-    $order['updatedAt'] = date('Y-m-d H:i:s');
+    $order['createdAt'] = $existing['createdAt'] ?? $now;
+    $order['updatedAt'] = $now;
+
+    $willBePublished = ($order['status'] ?? '') === 'published';
+    if (!$wasPublished && $willBePublished) {
+        // Vừa xuất bản lên web -> lấy mốc thời gian mới nhất để đứng #1
+        $order['publishedAt'] = admin_job_order_next_published_at();
+        $order['displayNumber'] = 0;
+    } elseif ($wasPublished && $willBePublished) {
+        // Sửa nội dung đơn đang tuyển -> giữ nguyên thời gian đăng gốc để không làm nhảy số
+        $order['publishedAt'] = !empty($existing['publishedAt'])
+            ? (string) $existing['publishedAt']
+            : ($order['createdAt'] ?? $now);
+        $order['displayNumber'] = $existing['displayNumber'] ?? null;
+    } elseif (($order['status'] ?? '') === 'draft') {
+        $order['publishedAt'] = null;
+        $order['displayNumber'] = null;
+    } else {
+        $order['publishedAt'] = $existing['publishedAt'] ?? null;
+        $order['displayNumber'] = null;
+    }
 
     $database = admin_job_orders_database();
     if ($database !== null) {
@@ -508,18 +813,7 @@ function admin_job_order_update(string $id, array $payload): ?array
             unset($values['created_at']); // created_at không nằm trong câu lệnh UPDATE
 
             // Lấy danh sách cột thực tế của bảng job_orders trên máy chủ để tương thích 100% mọi schema
-            $existingCols = [];
-            try {
-                $colQuery = $database->query('SHOW COLUMNS FROM job_orders');
-                if ($colQuery) {
-                    while ($row = $colQuery->fetch(PDO::FETCH_ASSOC)) {
-                        $fieldName = strtolower((string) ($row['Field'] ?? ''));
-                        if ($fieldName !== '') {
-                            $existingCols[$fieldName] = true;
-                        }
-                    }
-                }
-            } catch (Throwable) {}
+            $existingCols = admin_job_order_existing_columns($database);
 
             if (!empty($existingCols)) {
                 $setClauses = [];
@@ -594,6 +888,12 @@ function admin_job_order_update(string $id, array $payload): ?array
         }
     } catch (Throwable $fileError) {
         error_log('[VieJap order update file] ' . $fileError->getMessage());
+    }
+
+    $seqMap = admin_job_orders_resequence();
+    if (isset($seqMap[$targetId])) {
+        $order['displayNumber'] = $seqMap[$targetId]['displayNumber'];
+        $order['publishedAt'] = $seqMap[$targetId]['publishedAt'];
     }
 
     try {
@@ -813,6 +1113,10 @@ function admin_job_orders_purge_expired_trash(bool $force = false): int
         error_log('[VieJap order purge file error] ' . $e->getMessage());
     }
 
+    if ($purgedCount > 0) {
+        admin_job_orders_resequence();
+    }
+
     return $purgedCount;
 }
 
@@ -914,6 +1218,9 @@ function admin_job_order_move_to_trash(string $id, string $actor = 'Quản trị
     } catch (Throwable $e) {
         error_log('[VieJap order move to trash file error] ' . $e->getMessage());
     }
+
+    // Tự động đánh số lại toàn bộ đơn Đang tuyển còn lại sau khi chuyển vào thùng rác
+    admin_job_orders_resequence();
 
     // Ghi audit log & thông báo
     try {
@@ -1046,6 +1353,12 @@ function admin_job_order_restore(string $id, string $actor = 'Quản trị viên
     $existing['deletedAt'] = null;
     $existing['deletedBy'] = null;
     $existing['previousStatus'] = null;
+
+    $seqMap = admin_job_orders_resequence();
+    if (isset($seqMap[$targetId])) {
+        $existing['displayNumber'] = $seqMap[$targetId]['displayNumber'];
+        $existing['publishedAt'] = $seqMap[$targetId]['publishedAt'];
+    }
     return $existing;
 }
 
@@ -1116,6 +1429,8 @@ function admin_job_order_delete_permanent(string $id, string $actor = 'Quản tr
         error_log('[VieJap order perm delete file error] ' . $e->getMessage());
     }
 
+    admin_job_orders_resequence();
+
     // 4. Ghi audit log
     try {
         require_once __DIR__ . '/_bootstrap.php';
@@ -1177,16 +1492,7 @@ function admin_job_order_insert_database(PDO $database, array $order): void
 
     // 1. Lấy danh sách cột thực tế của bảng job_orders để chỉ insert các cột đang tồn tại trong DB
     try {
-        $existingCols = [];
-        $columnsQuery = $database->query('SHOW COLUMNS FROM job_orders');
-        if ($columnsQuery) {
-            while ($row = $columnsQuery->fetch(PDO::FETCH_ASSOC)) {
-                $fieldName = strtolower((string) ($row['Field'] ?? ''));
-                if ($fieldName !== '') {
-                    $existingCols[$fieldName] = true;
-                }
-            }
-        }
+        $existingCols = admin_job_order_existing_columns($database);
 
         if (!empty($existingCols)) {
             $colNames = [];
@@ -1297,6 +1603,8 @@ function admin_job_order_database_values(array $order): array
         'deleted_at'         => $order['deletedAt'] ?? null,
         'deleted_by'         => substr((string) ($order['deletedBy'] ?? ''), 0, 120),
         'previous_status'    => substr((string) ($order['previousStatus'] ?? 'draft'), 0, 40),
+        'published_at'       => $order['publishedAt'] ?? null,
+        'display_number'     => isset($order['displayNumber']) && is_numeric($order['displayNumber']) ? (int) $order['displayNumber'] : null,
     ];
 }
 
@@ -1372,6 +1680,8 @@ function admin_job_order_from_database(array $order): array
         'previousStatus'     => !empty($order['previous_status']) ? (string) $order['previous_status'] : 'draft',
         'deletedAt'          => !empty($order['deleted_at']) ? (string) $order['deleted_at'] : null,
         'deletedBy'          => !empty($order['deleted_by']) ? (string) $order['deleted_by'] : null,
+        'publishedAt'        => !empty($order['published_at']) ? (string) $order['published_at'] : null,
+        'displayNumber'      => isset($order['display_number']) && is_numeric($order['display_number']) ? (int) $order['display_number'] : null,
         'daysRemaining'      => !empty($order['deleted_at']) ? max(0, VIEJAP_ORDER_TRASH_RETENTION_DAYS - (int) floor((time() - strtotime((string) $order['deleted_at'])) / 86400)) : null,
         'autoDeleteAt'       => !empty($order['deleted_at']) ? date('Y-m-d H:i:s', strtotime((string) $order['deleted_at']) + (VIEJAP_ORDER_TRASH_RETENTION_DAYS * 86400)) : null,
     ];
@@ -1690,6 +2000,8 @@ function admin_job_order_from_file(array $order): array
         'isFeatured' => (bool) ($order['isFeatured'] ?? false),
         'createdAt' => (string) ($order['createdAt'] ?? date('Y-m-d H:i:s')),
         'updatedAt' => (string) ($order['updatedAt'] ?? date('Y-m-d H:i:s')),
+        'publishedAt' => !empty($order['publishedAt']) ? (string) $order['publishedAt'] : null,
+        'displayNumber' => isset($order['displayNumber']) && is_numeric($order['displayNumber']) ? (int) $order['displayNumber'] : null,
         'previousStatus' => !empty($order['previousStatus']) ? (string) $order['previousStatus'] : 'draft',
         'deletedAt' => !empty($order['deletedAt']) ? (string) $order['deletedAt'] : null,
         'deletedBy' => !empty($order['deletedBy']) ? (string) $order['deletedBy'] : null,

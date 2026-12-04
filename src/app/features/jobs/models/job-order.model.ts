@@ -86,6 +86,8 @@ export interface JobOrder {
 
   createdAt: string;
   updatedAt: string;
+  publishedAt?: string | null;
+  displayNumber?: number | null;
 
   // Thùng rác (Lưu 10 ngày & tự động xóa vĩnh viễn)
   previousStatus?: 'published' | 'draft';
@@ -95,7 +97,10 @@ export interface JobOrder {
   autoDeleteAt?: string | null;
 }
 
-export type JobOrderPayload = Omit<JobOrder, 'id' | 'createdAt' | 'updatedAt'>;
+export type JobOrderPayload = Omit<
+  JobOrder,
+  'id' | 'createdAt' | 'updatedAt' | 'publishedAt' | 'displayNumber'
+>;
 
 export interface JobOrderCategoryMeta {
   key: JobOrderCategory;
@@ -270,4 +275,74 @@ export function createEmptyJobOrder(): JobOrderPayload {
     postBlocks: [],
     galleryImages: [],
   };
+}
+
+export function parseJobOrderTimestamp(value?: string | null): number {
+  const raw = (value ?? '').trim();
+  if (!raw) return 0;
+  const isoLike = raw.includes(' ') && !raw.includes('T') ? raw.replace(' ', 'T') : raw;
+  const parsed = Date.parse(isoLike);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/**
+ * Đánh số thứ tự 1, 2, 3... cho các đơn Đang tuyển theo thời gian đăng đơn mới nhất -> cũ nhất.
+ * Đơn Bản nháp và Thùng rác không đánh số (displayNumber = null).
+ */
+export function assignJobOrderDisplayNumbers<T extends JobOrder>(orders: T[]): T[] {
+  const published = orders
+    .filter((o) => o.status === 'published')
+    .slice()
+    .sort((left, right) => {
+      const leftPubTs = parseJobOrderTimestamp(left.publishedAt || left.createdAt);
+      const rightPubTs = parseJobOrderTimestamp(right.publishedAt || right.createdAt);
+      if (leftPubTs !== rightPubTs) {
+        return rightPubTs - leftPubTs;
+      }
+
+      const leftNum =
+        typeof left.displayNumber === 'number' && Number.isFinite(left.displayNumber)
+          ? left.displayNumber
+          : Number.MAX_SAFE_INTEGER;
+      const rightNum =
+        typeof right.displayNumber === 'number' && Number.isFinite(right.displayNumber)
+          ? right.displayNumber
+          : Number.MAX_SAFE_INTEGER;
+      if (leftNum !== rightNum) {
+        return leftNum - rightNum;
+      }
+
+      const leftUpdTs = parseJobOrderTimestamp(left.updatedAt);
+      const rightUpdTs = parseJobOrderTimestamp(right.updatedAt);
+      if (leftUpdTs !== rightUpdTs) {
+        return rightUpdTs - leftUpdTs;
+      }
+
+      const leftCreatedTs = parseJobOrderTimestamp(left.createdAt);
+      const rightCreatedTs = parseJobOrderTimestamp(right.createdAt);
+      if (leftCreatedTs !== rightCreatedTs) {
+        return rightCreatedTs - leftCreatedTs;
+      }
+
+      return left.id.localeCompare(right.id);
+    });
+
+  const rankById = new Map<string, number>();
+  published.forEach((order, index) => {
+    rankById.set(order.id, index + 1);
+  });
+
+  return orders.map((order) => {
+    if (order.status === 'published') {
+      return {
+        ...order,
+        displayNumber: rankById.get(order.id) ?? null,
+        publishedAt: order.publishedAt || order.createdAt || null,
+      };
+    }
+    return {
+      ...order,
+      displayNumber: null,
+    };
+  });
 }

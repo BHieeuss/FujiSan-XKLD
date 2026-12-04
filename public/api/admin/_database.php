@@ -193,6 +193,8 @@ function admin_database_ensure_schema(PDO $database): void
         'deleted_at'         => "DATETIME NULL DEFAULT NULL",
         'deleted_by'         => "VARCHAR(120) NOT NULL DEFAULT ''",
         'previous_status'    => "VARCHAR(40) NOT NULL DEFAULT 'draft'",
+        'published_at'       => "DATETIME NULL DEFAULT NULL",
+        'display_number'     => "INT NULL DEFAULT NULL",
     ];
     foreach ($extraColumns as $colName => $colDef) {
         try {

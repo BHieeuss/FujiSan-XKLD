@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { AdminPaginationComponent } from './shared/admin-pagination/admin-pagination.component';
 import {
+  assignJobOrderDisplayNumbers,
   getJobOrderCategory,
   getJobOrderFallbackImage,
   getJobOrderTitle,
@@ -13,6 +14,7 @@ import {
   JobOrderPayload,
   JobOrderStatus,
   JOB_ORDER_CATEGORIES,
+  parseJobOrderTimestamp,
   stripJobOrderHtml,
 } from '../../jobs/models/job-order.model';
 import { JobOrdersApiError, JobOrdersApiService } from '../../jobs/services/job-orders-api.service';
@@ -22,11 +24,12 @@ import { AdminToastService } from '../services/admin-toast.service';
 import { JobOrderWizardComponent } from './job-order-wizard/job-order-wizard.component';
 
 export type JobOrderSortBy =
+  | 'number_asc'
+  | 'number_desc'
   | 'updated_desc'
   | 'updated_asc'
   | 'code_asc'
-  | 'title_asc'
-  | 'salary_desc';
+  | 'title_asc';
 
 export interface ActiveFilterItem {
   id: string;
@@ -87,7 +90,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
   locationFilter = '';
   hasPosterFilter: 'all' | 'yes' | 'no' = 'all';
   featuredFilter: 'all' | 'yes' | 'no' = 'all';
-  sortBy: JobOrderSortBy = 'updated_desc';
+  sortBy: JobOrderSortBy = 'number_asc';
   showAdvancedFilters = false;
   viewMode: 'table' | 'cards' = 'table';
 
@@ -254,7 +257,12 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
     // Search query
     const query = this.searchTerm.trim().toLowerCase();
     if (query) {
+      const numberMatch = query.match(/^(?:s[oố]\s*)?#?(\d+)$/i);
+      const queriedNumber = numberMatch ? Number(numberMatch[1]) : null;
       result = result.filter((order) => {
+        if (queriedNumber !== null && order.displayNumber != null && order.displayNumber === queriedNumber) {
+          return true;
+        }
         const title = (getJobOrderTitle(order) || '').toLowerCase();
         const code = (order.orderCode || '').toLowerCase();
         const company = (order.company || '').toLowerCase();
@@ -317,6 +325,19 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
 
     // Sorting
     result.sort((a, b) => {
+      if (this.sortBy === 'number_asc' || this.sortBy === 'number_desc') {
+        const aHasNum = a.displayNumber != null;
+        const bHasNum = b.displayNumber != null;
+        if (aHasNum !== bHasNum) {
+          return aHasNum ? -1 : 1;
+        }
+        if (aHasNum && bHasNum) {
+          return this.sortBy === 'number_asc'
+            ? (a.displayNumber as number) - (b.displayNumber as number)
+            : (b.displayNumber as number) - (a.displayNumber as number);
+        }
+        return parseJobOrderTimestamp(b.updatedAt) - parseJobOrderTimestamp(a.updatedAt);
+      }
       if (this.sortBy === 'updated_desc') {
         if (a.isFeatured !== b.isFeatured) {
           return a.isFeatured ? -1 : 1;
@@ -361,7 +382,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
       this.locationFilter.trim() !== '' ||
       this.hasPosterFilter !== 'all' ||
       this.featuredFilter !== 'all' ||
-      this.sortBy !== 'updated_desc'
+      this.sortBy !== 'number_asc'
     );
   }
 
@@ -446,6 +467,25 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
       });
     }
 
+    if (this.sortBy !== 'number_asc') {
+      const sortLabels: Record<JobOrderSortBy, string> = {
+        number_asc: 'Số 1 → N',
+        number_desc: 'Số N → 1 (Cũ trước)',
+        updated_desc: 'Nổi bật & Mới cập nhật',
+        updated_asc: 'Cũ nhất trước',
+        code_asc: 'Mã đơn (A-Z)',
+        title_asc: 'Tiêu đề (A-Z)',
+      };
+      badges.push({
+        id: 'sort',
+        label: `Sắp xếp: ${sortLabels[this.sortBy]}`,
+        remove: () => {
+          this.sortBy = 'number_asc';
+          this.onFilterChange();
+        },
+      });
+    }
+
     return badges;
   }
 
@@ -457,7 +497,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
     this.locationFilter = '';
     this.hasPosterFilter = 'all';
     this.featuredFilter = 'all';
-    this.sortBy = 'updated_desc';
+    this.sortBy = 'number_asc';
     this.currentPage = 1;
     this.toast.show('Đã đặt lại toàn bộ bộ lọc về mặc định.', 'info');
   }
@@ -487,7 +527,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
         this.ordersApi.listAdmin(),
         this.ordersApi.listTrash().catch(() => [] as JobOrder[]),
       ]);
-      this.orders = orders;
+      this.orders = assignJobOrderDisplayNumbers(orders);
       this.trashCount = trashRes.length;
       this.sortOrders();
       if (this.selectedOrder) {
@@ -512,11 +552,17 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
   }
 
   private sortOrders(): void {
+    this.orders = assignJobOrderDisplayNumbers(this.orders);
     this.orders.sort((left, right) => {
-      if (left.isFeatured !== right.isFeatured) {
-        return left.isFeatured ? -1 : 1;
+      const leftHasNum = left.displayNumber != null;
+      const rightHasNum = right.displayNumber != null;
+      if (leftHasNum !== rightHasNum) {
+        return leftHasNum ? -1 : 1;
       }
-      return (right.updatedAt || '').localeCompare(left.updatedAt || '');
+      if (leftHasNum && rightHasNum) {
+        return (left.displayNumber as number) - (right.displayNumber as number);
+      }
+      return parseJobOrderTimestamp(right.updatedAt) - parseJobOrderTimestamp(left.updatedAt);
     });
   }
 
@@ -635,6 +681,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
     const nextStatusLabel = nextStatus === 'published' ? 'Đang tuyển' : 'Bản nháp';
 
     this.statusChangingId = order.id;
+    this.cdr.markForCheck();
     try {
       const updated = await this.ordersApi.update(order.id, {
         ...order,
@@ -645,11 +692,27 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
       if (idx >= 0) {
         this.orders[idx] = updated;
       }
-      if (this.selectedOrder && this.selectedOrder.id === order.id) {
-        this.selectedOrder = updated;
+      try {
+        const latest = await this.ordersApi.listAdmin();
+        this.orders = assignJobOrderDisplayNumbers(latest);
+        this.sortOrders();
+      } catch {
+        this.sortOrders();
       }
+
+      const refreshed = this.orders.find((o) => o.id === order.id) || updated;
+      if (this.selectedOrder && this.selectedOrder.id === order.id) {
+        this.selectedOrder = refreshed;
+      }
+
+      const codeOrTitle = order.orderCode || getJobOrderTitle(order);
+      const sequenceMsg =
+        nextStatus === 'published' && refreshed.displayNumber != null
+          ? ` (Đã cấp số thứ tự #${refreshed.displayNumber}).`
+          : ' (Đã tự động cập nhật lại số các đơn đang tuyển).';
+
       this.toast.success(
-        `Đã chuyển đơn "${order.orderCode || getJobOrderTitle(order)}" sang trạng thái [${nextStatusLabel}].`,
+        `Đã chuyển đơn "${codeOrTitle}" sang trạng thái [${nextStatusLabel}]${sequenceMsg}`,
         'Cập nhật trạng thái'
       );
     } catch (err) {
@@ -657,6 +720,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
       this.toast.error(msg, 'Lỗi cập nhật');
     } finally {
       this.statusChangingId = '';
+      this.cdr.markForCheck();
     }
   }
 
@@ -759,6 +823,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
 
       const created = await this.ordersApi.create(payload);
       this.orders.unshift(created);
+      this.sortOrders();
       this.toast.success(
         `Đã nhân bản đơn hàng thành công! Mã đơn mới: "${newOrderCode}" (Trạng thái: Bản nháp).`,
         'Nhân bản thành công'
@@ -827,7 +892,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
       }
 
       this.toast.success(
-        `Đã chuyển đơn hàng "${title}" (${orderCode}) vào Thùng rác (lưu trữ 10 ngày).`,
+        `Đã chuyển đơn hàng "${title}" (${orderCode}) vào Thùng rác (lưu trữ 10 ngày) và tự động đánh số lại các đơn đang tuyển.`,
         'Đã chuyển vào thùng rác'
       );
       this.closeDeleteConfirm();
@@ -1080,6 +1145,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
     }
 
     const headers = [
+      'Số thứ tự',
       'Mã đơn hàng',
       'Tiêu đề bài đăng',
       'Ngành nghề',
@@ -1098,6 +1164,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
       'Ngày phỏng vấn',
       'Dự kiến xuất cảnh',
       'Thời hạn hợp đồng',
+      'Thời gian đăng đơn',
       'Ngày tạo',
       'Cập nhật cuối',
     ];
@@ -1110,6 +1177,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
     const rows = data.map((o) => {
       const cat = getJobOrderCategory(o.category);
       return [
+        escapeCsv(o.displayNumber != null ? `#${o.displayNumber}` : 'Chưa đánh số (Nháp)'),
         escapeCsv(o.orderCode || o.id),
         escapeCsv(getJobOrderTitle(o)),
         escapeCsv(cat.label),
@@ -1128,6 +1196,7 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
         escapeCsv(o.interviewDate || ''),
         escapeCsv(o.departureMonth || ''),
         escapeCsv(o.contractTerm || ''),
+        escapeCsv(o.publishedAt || ''),
         escapeCsv(o.createdAt || ''),
         escapeCsv(o.updatedAt || ''),
       ].join(',');
