@@ -348,15 +348,10 @@
                             [class.is-overdue]="isTaskOverdue(task)"
                             [class.is-completed]="task.status === 'hoan_thanh'"
                           >
-                            <!-- Cột 1: Thời gian (lên đầu) + Nhân viên ở góc trên bên phải -->
+                            <!-- Cột 1: Nhân viên thực hiện ở trên + Thời gian ở dưới -->
                             <td class="col-dates">
                               <div class="task-date-cell">
                                 <div class="date-cell-head">
-                                  <span class="date-range-text">
-                                    <i class="far fa-calendar" aria-hidden="true"></i>
-                                    <span>{{ formatTaskDateRange(task) }}</span>
-                                  </span>
-
                                   <div class="date-corner-assignees" [title]="getAssigneesTooltip(task.assignees)">
                                     @for (a of task.assignees.slice(0, 2); track a.id) {
                                       <span class="staff-chip corner-chip" [class.is-inactive]="!a.isActive || a.isMissing">
@@ -376,6 +371,11 @@
                                       <span class="staff-chip corner-chip is-inactive">Chưa giao</span>
                                     }
                                   </div>
+
+                                  <span class="date-range-text">
+                                    <i class="far fa-calendar" aria-hidden="true"></i>
+                                    <span>{{ formatTaskDateRange(task) }}</span>
+                                  </span>
                                 </div>
 
                                 <div class="date-cell-badges">
@@ -536,10 +536,6 @@
                         [class.is-completed]="task.status === 'hoan_thanh'"
                       >
                         <div class="date-cell-head">
-                          <span class="date-range-text">
-                            <i class="far fa-calendar" aria-hidden="true"></i>
-                            <span>{{ formatTaskDateRange(task) }}</span>
-                          </span>
                           <div class="date-corner-assignees">
                             @for (a of task.assignees.slice(0, 2); track a.id) {
                               <span class="staff-chip corner-chip" [class.is-inactive]="!a.isActive || a.isMissing">
@@ -557,6 +553,11 @@
                               <span class="staff-chip corner-chip is-inactive">Chưa giao</span>
                             }
                           </div>
+
+                          <span class="date-range-text">
+                            <i class="far fa-calendar" aria-hidden="true"></i>
+                            <span>{{ formatTaskDateRange(task) }}</span>
+                          </span>
                         </div>
 
                         @if (isTaskOverdue(task)) {

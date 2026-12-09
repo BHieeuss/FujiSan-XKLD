@@ -117,6 +117,20 @@ try {
     assert_task_eq('Phạm Minh Hiếu', $foundOverdue['assignedToName'], 'Locked staff name preserved on existing task');
     assert_task_eq(false, $foundOverdue['assignees'][0]['isActive'], 'Locked staff flag isActive=false hydrated on task');
 
+    // 6b. Kiểm tra thứ tự sắp xếp theo thời gian gần nhất ở trên cùng
+    $farPast = date('Y-m-d', strtotime('-37 days'));
+    $taskFarPast = admin_task_create([
+        'title' => 'Việc cũ quá hạn 37 ngày',
+        'assignedUserIds' => [$staffUser2['id']],
+        'startDate' => $farPast,
+        'endDate' => $farPast,
+    ]);
+    $sortedIds = array_column(admin_tasks_list(['status' => 'all']), 'id');
+    assert_task_eq($taskToday['id'], $sortedIds[0] ?? '', 'Nearest task (today) ranks first at top');
+    assert_task_eq($taskOverdue['id'], $sortedIds[1] ?? '', '2-day-ago task ranks second');
+    assert_task_eq($taskFarPast['id'], $sortedIds[2] ?? '', '37-day-ago task ranks below closer tasks');
+    admin_task_delete($taskFarPast['id']);
+
     // 7. Kiểm tra RBAC + User Override DENY + DataScope
     $sessionHieu = ['username' => 'nv.hieu'];
     // Mở khóa lại để kiểm tra quyền

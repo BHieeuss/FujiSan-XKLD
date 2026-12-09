@@ -333,7 +333,35 @@ describe('OperationsCenterComponent', () => {
     expect(root.querySelector('.tasks-table th.col-assignees')).toBeNull();
 
     const firstRowDateCell = root.querySelector('.tasks-table tbody tr.task-row td.col-dates');
-    expect(firstRowDateCell?.querySelector('.date-corner-assignees .staff-chip')).toBeTruthy();
+    const assigneeBlock = firstRowDateCell?.querySelector('.date-cell-head .date-corner-assignees');
+    const dateRangeEl = firstRowDateCell?.querySelector('.date-cell-head .date-range-text');
+    expect(assigneeBlock?.querySelector('.staff-chip')).toBeTruthy();
+    expect(dateRangeEl).toBeTruthy();
+    expect((assigneeBlock!.compareDocumentPosition(dateRangeEl!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBeTrue();
+  });
+
+  it('should sort tasks from nearest time at the top down to farthest time', () => {
+    const farPastIso = shiftDate(today, -37);
+    const twoDaysAgoIso = shiftDate(today, -2);
+    const nextWeekIso = shiftDate(today, 7);
+
+    component.dashboard.set(
+      buildPayload({
+        tasks: [
+          { ...sampleTasks[1], id: 'tsk-oct', startDate: farPastIso, endDate: farPastIso, dueAt: farPastIso },
+          { ...sampleTasks[0], id: 'tsk-nextweek', startDate: nextWeekIso, endDate: nextWeekIso, dueAt: nextWeekIso },
+          { ...sampleTasks[1], id: 'tsk-recent', startDate: twoDaysAgoIso, endDate: twoDaysAgoIso, dueAt: twoDaysAgoIso },
+          { ...sampleTasks[0], id: 'tsk-now', startDate: todayIso, endDate: todayIso, dueAt: todayIso },
+        ],
+      })
+    );
+
+    expect(component.filteredTasks.map((t) => t.id)).toEqual([
+      'tsk-now',
+      'tsk-recent',
+      'tsk-nextweek',
+      'tsk-oct',
+    ]);
   });
 
   it('should load real database staff dynamically and preserve inactive staff on existing tasks', async () => {

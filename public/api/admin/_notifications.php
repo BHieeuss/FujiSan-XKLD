@@ -1879,17 +1879,45 @@ function admin_tasks_list(array $filters = []): array
         $result[] = $task;
     }
 
-    // Sắp xếp ưu tiên công việc trực quan:
-    // 1. Quá hạn chưa xong -> 2. Đang thực hiện -> 3. Chưa thực hiện -> 4. Đã hoàn thành
-    usort($result, static function (array $a, array $b): int {
-        $aCompleted = ($a['status'] ?? '') === 'hoan_thanh';
-        $bCompleted = ($b['status'] ?? '') === 'hoan_thanh';
-        if ($aCompleted !== $bCompleted) {
-            return $aCompleted ? 1 : -1;
+    // Sắp xếp từ trên xuống theo thứ tự thời gian gần nhất đến xa hơn
+    $distanceAndAnchor = static function (array $task) use ($today): array {
+        $startStr = admin_task_normalize_date($task['startDate'] ?? null) ?? '';
+        $endStr = admin_task_normalize_date($task['endDate'] ?? ($task['dueAt'] ?? null)) ?? $startStr;
+        if ($startStr === '' && $endStr === '') {
+            return [PHP_INT_MAX, ''];
+        }
+        if ($startStr === '') {
+            $startStr = $endStr;
+        }
+        if ($endStr === '' || $endStr < $startStr) {
+            $endStr = $startStr;
         }
 
-        if (($a['isOverdue'] ?? false) !== ($b['isOverdue'] ?? false)) {
-            return ($a['isOverdue'] ?? false) ? -1 : 1;
+        $todayTs = strtotime($today . ' 00:00:00 UTC');
+        $startTs = strtotime($startStr . ' 00:00:00 UTC');
+        $endTs = strtotime($endStr . ' 00:00:00 UTC');
+        if ($todayTs === false || $startTs === false || $endTs === false) {
+            return [PHP_INT_MAX, $startStr];
+        }
+
+        if ($startTs <= $todayTs && $todayTs <= $endTs) {
+            return [0, $today];
+        }
+        if ($endTs < $todayTs) {
+            return [(int) round(($todayTs - $endTs) / 86400), $endStr];
+        }
+        return [(int) round(($startTs - $todayTs) / 86400), $startStr];
+    };
+
+    usort($result, static function (array $a, array $b) use ($distanceAndAnchor): int {
+        [$distA, $anchorA] = $distanceAndAnchor($a);
+        [$distB, $anchorB] = $distanceAndAnchor($b);
+        if ($distA !== $distB) {
+            return $distA <=> $distB;
+        }
+
+        if ($anchorA !== $anchorB) {
+            return strcmp($anchorB, $anchorA);
         }
 
         $statusWeight = ['dang_thuc_hien' => 1, 'chua_thuc_hien' => 2, 'hoan_thanh' => 3];
@@ -1899,12 +1927,10 @@ function admin_tasks_list(array $filters = []): array
             return $wa <=> $wb;
         }
 
-        $dateCmp = strcmp((string) ($a['startDate'] ?? ''), (string) ($b['startDate'] ?? ''));
-        if ($dateCmp !== 0) {
-            return $dateCmp;
-        }
-
-        return strcmp((string) ($b['updatedAt'] ?? ''), (string) ($a['updatedAt'] ?? ''));
+        return strcmp(
+            (string) ($b['updatedAt'] ?? ($b['createdAt'] ?? '')),
+            (string) ($a['updatedAt'] ?? ($a['createdAt'] ?? ''))
+        );
     });
 
     return $result;

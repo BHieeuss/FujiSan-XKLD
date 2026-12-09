@@ -885,8 +885,8 @@
     td { padding: 1rem 0.95rem; vertical-align: top; }
   }
 
-  .col-dates { width: 31%; }
-  .col-content { width: 36%; }
+  .col-dates { width: 27%; }
+  .col-content { width: 40%; }
   .col-progress { width: 24%; }
   .col-actions { width: 9%; text-align: right; }
 }
@@ -899,9 +899,9 @@
 
 .date-cell-head {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.55rem;
+  gap: 0.42rem;
 }
 
 .date-range-text {
@@ -911,21 +911,21 @@
   font-size: 0.9375rem;
   font-weight: 700;
   color: #0f172a;
-  white-space: nowrap;
-  padding-top: 0.1rem;
+  white-space: normal;
+  line-height: 1.35;
 
-  i { color: #1e40af; font-size: 0.88rem; }
+  i { color: #1e40af; font-size: 0.88rem; flex-shrink: 0; }
 }
 
 .date-corner-assignees {
-  margin-left: auto;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   align-items: center;
-  gap: 0.28rem;
+  gap: 0.3rem;
   min-width: 0;
-  max-width: 185px;
+  width: 100%;
+  max-width: none;
 }
 
 .date-cell-badges {
@@ -992,7 +992,7 @@
   color: #1e293b;
   max-width: 100%;
 
-  &.corner-chip { max-width: 180px; }
+  &.corner-chip { max-width: 100%; }
   &.is-inactive { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
   .staff-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .staff-flag { font-size: 0.72rem; font-weight: 600; color: #b91c1c; white-space: nowrap; flex-shrink: 0; }
@@ -1814,15 +1814,13 @@ label.staff-checkbox-item {
 
 @media (max-width: 1180px) {
   .week-grid-board { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
-  .tasks-table .col-dates { width: 34%; }
-  .tasks-table .col-content { width: 34%; }
-  .date-corner-assignees { max-width: 155px; }
+  .tasks-table .col-dates { width: 30%; }
+  .tasks-table .col-content { width: 38%; }
 }
 
 @media (max-width: 960px) {
   .desktop-tasks-view { display: none; }
   .mobile-tasks-list { display: flex; flex-direction: column; gap: 0.75rem; }
-  .mobile-task-card .date-corner-assignees { max-width: 58%; }
 }
 
 // -------------------------------------------------------------

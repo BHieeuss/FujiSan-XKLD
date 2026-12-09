@@ -370,7 +370,7 @@ export class OperationsCenterComponent implements OnInit, OnDestroy {
     const myId = this.auth.session()?.userId || '';
     const myUsername = this.auth.session()?.username || '';
 
-    return this.allTasks.filter((t) => {
+    const filtered = this.allTasks.filter((t) => {
       // Quick filter
       if (this.taskQuickFilter === 'today' && !this.taskCoversDate(t, today)) {
         return false;
@@ -418,6 +418,8 @@ export class OperationsCenterComponent implements OnInit, OnDestroy {
 
       return true;
     });
+
+    return this.sortTasksPriorityOrder(filtered);
   }
 
   get pagedTasks(): AdminTaskItem[] {
@@ -1539,15 +1541,70 @@ export class OperationsCenterComponent implements OnInit, OnDestroy {
     return Math.max(1, Math.round((todayMs - dueMs) / 86400000));
   }
 
+  private getTaskDistanceAndAnchor(
+    task: AdminTaskItem,
+    todayIso: string,
+  ): { distanceDays: number; anchorDate: string } {
+    const normalizeIso = (val?: string | null): string => {
+      const m = (val || '').trim().match(/^(\d{4}-\d{2}-\d{2})/);
+      return m ? m[1] : '';
+    };
+
+    let startStr = normalizeIso(task.startDate);
+    let endStr = normalizeIso(task.endDate || task.dueAt || startStr);
+    if (!startStr && !endStr) {
+      return { distanceDays: Number.MAX_SAFE_INTEGER, anchorDate: '' };
+    }
+    if (!startStr) startStr = endStr;
+    if (!endStr || endStr < startStr) endStr = startStr;
+
+    const toUtcDayNumber = (iso: string): number => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+    };
+
+    const todayDay = toUtcDayNumber(todayIso);
+    const startDay = toUtcDayNumber(startStr);
+    const endDay = toUtcDayNumber(endStr);
+
+    if (startDay <= todayDay && todayDay <= endDay) {
+      return { distanceDays: 0, anchorDate: todayIso };
+    }
+    if (endDay < todayDay) {
+      return { distanceDays: todayDay - endDay, anchorDate: endStr };
+    }
+    return { distanceDays: startDay - todayDay, anchorDate: startStr };
+  }
+
   private sortTasksPriorityOrder(tasks: AdminTaskItem[]): AdminTaskItem[] {
+    const todayIso = this.formatDateIso(new Date());
+    const statusWeight: Record<string, number> = {
+      dang_thuc_hien: 1,
+      chua_thuc_hien: 2,
+      hoan_thanh: 3,
+    };
+
     return tasks.slice().sort((a, b) => {
-      const aDone = a.status === 'hoan_thanh';
-      const bDone = b.status === 'hoan_thanh';
-      if (aDone !== bDone) return aDone ? 1 : -1;
-      const aOver = this.isTaskOverdue(a);
-      const bOver = this.isTaskOverdue(b);
-      if (aOver !== bOver) return aOver ? -1 : 1;
-      return (a.startDate || '').localeCompare(b.startDate || '');
+      const aMeta = this.getTaskDistanceAndAnchor(a, todayIso);
+      const bMeta = this.getTaskDistanceAndAnchor(b, todayIso);
+
+      if (aMeta.distanceDays !== bMeta.distanceDays) {
+        return aMeta.distanceDays - bMeta.distanceDays;
+      }
+
+      if (aMeta.anchorDate !== bMeta.anchorDate) {
+        return bMeta.anchorDate.localeCompare(aMeta.anchorDate);
+      }
+
+      const wa = statusWeight[a.status || 'chua_thuc_hien'] ?? 2;
+      const wb = statusWeight[b.status || 'chua_thuc_hien'] ?? 2;
+      if (wa !== wb) {
+        return wa - wb;
+      }
+
+      const bUpdated = b.updatedAt || b.createdAt || '';
+      const aUpdated = a.updatedAt || a.createdAt || '';
+      return bUpdated.localeCompare(aUpdated);
     });
   }
 
