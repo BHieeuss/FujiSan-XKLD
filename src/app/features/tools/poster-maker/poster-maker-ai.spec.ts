@@ -217,4 +217,25 @@ describe('AI Poster Maker Workflow Test Suite', () => {
     advanceSlot();
     expect(activeSlot).toBe('tertiary');
   });
+
+  // TEST 14: AI Poster QA phát hiện mức lương vượt 40 ký tự và không tự động cắt xén số liệu
+  it('TEST 14: should flag salary exceeding 40 characters in QA without mutating it', async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1920;
+
+    const poster = createRecruitmentPosterData();
+    poster.salary = 'Lương cơ bản: 192.000 yên\nThực lĩnh: ~136.819 yên';
+
+    const report = await qaService.inspectPoster(canvas, poster);
+    expect(report.status).toBe('FAIL');
+    const salaryIssue = report.issues.find((i) => i.field === 'salary' && i.type === 'text_overflow');
+    expect(salaryIssue).toBeDefined();
+    expect(salaryIssue?.autoFixable).toBeFalse();
+    expect(salaryIssue?.message).toContain('40 ký tự');
+
+    const repair = qaService.autoRepair(poster, report.issues);
+    expect(repair.modified).toBeFalse();
+    expect(repair.repairedData.salary).toBe(poster.salary);
+  });
 });

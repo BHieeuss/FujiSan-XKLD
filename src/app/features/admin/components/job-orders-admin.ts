@@ -22,6 +22,7 @@ import { JobOrderDraftTransferService } from '../../jobs/services/job-order-draf
 import { AdminAuthService } from '../services/admin-auth.service';
 import { AdminToastService } from '../services/admin-toast.service';
 import { JobOrderWizardComponent } from './job-order-wizard/job-order-wizard.component';
+import { validateSalaryDisplay } from '../../../core/utils/salary-validation';
 
 export type JobOrderSortBy =
   | 'number_asc'
@@ -679,6 +680,14 @@ export class JobOrdersAdmin implements OnInit, OnDestroy {
 
     const nextStatus: JobOrderStatus = order.status === 'published' ? 'draft' : 'published';
     const nextStatusLabel = nextStatus === 'published' ? 'Đang tuyển' : 'Bản nháp';
+
+    if (nextStatus === 'published') {
+      const salaryCheck = validateSalaryDisplay(order.basicSalary || order.salary);
+      if (!salaryCheck.valid) {
+        this.toast.error(salaryCheck.message, 'Cần tối ưu mức lương');
+        return;
+      }
+    }
 
     this.statusChangingId = order.id;
     this.cdr.markForCheck();

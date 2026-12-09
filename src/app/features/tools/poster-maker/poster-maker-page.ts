@@ -31,6 +31,11 @@ import { JobOrderConfirmModalComponent } from './components/job-order-confirm-mo
 import { TemplateId } from './models/poster-template.model';
 import { POSTER_TEMPLATES } from './templates/poster-template-registry';
 import { AiStructuredOrder } from './models/ai-order-extraction.model';
+import {
+  SALARY_DISPLAY_MAX_LENGTH,
+  SalaryValidationResult,
+  validateSalaryDisplay,
+} from '../../../core/utils/salary-validation';
 
 type PhotoSlot = 'primary' | 'secondary' | 'tertiary';
 
@@ -56,6 +61,7 @@ export class PosterMakerPage implements OnInit, AfterViewInit, OnDestroy {
   readonly posterWidth = POSTER_WIDTH;
   readonly posterHeight = POSTER_HEIGHT;
   readonly availableTemplates = POSTER_TEMPLATES;
+  readonly salaryMaxLength = SALARY_DISPLAY_MAX_LENGTH;
 
   private readonly router = inject(Router);
   private readonly auth = inject(AdminAuthService);
@@ -130,8 +136,12 @@ export class PosterMakerPage implements OnInit, AfterViewInit, OnDestroy {
     return Boolean(this.assets.primaryPhotoSrc && this.assets.secondaryPhotoSrc);
   }
 
+  get salaryValidation(): SalaryValidationResult {
+    return validateSalaryDisplay(this.data.salary);
+  }
+
   canDownloadPoster(): boolean {
-    return this.hasAllRequiredPhotos && !this.rendering;
+    return this.hasAllRequiredPhotos && !this.rendering && this.salaryValidation.valid;
   }
 
   private renderTimer?: ReturnType<typeof setTimeout>;
@@ -278,6 +288,10 @@ export class PosterMakerPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async exportToJobOrder(): Promise<void> {
+    if (!this.salaryValidation.valid) {
+      this.renderError = this.salaryValidation.message;
+      return;
+    }
     try {
       this.rendering = true;
       this.renderError = '';
@@ -315,6 +329,10 @@ export class PosterMakerPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   async downloadPoster(format: 'png' | 'jpg' | 'pdf' = 'png'): Promise<void> {
+    if (!this.salaryValidation.valid) {
+      this.renderError = this.salaryValidation.message;
+      return;
+    }
     if (!this.canDownloadPoster()) {
       this.renderError = `Vui lòng bổ sung đầy đủ ${this.requiredPhotoCount} ảnh bắt buộc trước khi tải poster.`;
       return;

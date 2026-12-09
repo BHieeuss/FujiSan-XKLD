@@ -29,6 +29,11 @@ import {
   JobOrdersApiService,
 } from '../../../jobs/services/job-orders-api.service';
 import { JobOrderDraftTransferService } from '../../../jobs/services/job-order-draft-transfer.service';
+import {
+  SALARY_DISPLAY_MAX_LENGTH,
+  SalaryValidationResult,
+  validateSalaryDisplay,
+} from '../../../../core/utils/salary-validation';
 import { AdminToastService } from '../../services/admin-toast.service';
 import { AdminAuthService } from '../../services/admin-auth.service';
 import {
@@ -77,6 +82,7 @@ export class JobOrderWizardComponent implements OnInit, OnDestroy {
   readonly categories = JOB_ORDER_CATEGORIES;
   readonly wizardSteps = WIZARD_STEPS;
   readonly templates = POST_TEMPLATES_REGISTRY;
+  readonly salaryMaxLength = SALARY_DISPLAY_MAX_LENGTH;
 
   currentStep: JobOrderWizardStep = 1;
   draft: JobOrderPayload = createEmptyJobOrder();
@@ -195,6 +201,10 @@ export class JobOrderWizardComponent implements OnInit, OnDestroy {
       this.selectedTemplateId = this.draft.postTemplateId;
     }
 
+    if (!this.draft.basicSalary?.trim() && this.draft.salary?.trim()) {
+      this.draft.basicSalary = this.draft.salary.trim();
+    }
+
     // Auto-generate post content if not yet generated
     if (!this.draft.postContent) {
       this.applyTemplate(this.selectedTemplateId);
@@ -205,6 +215,11 @@ export class JobOrderWizardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     clearTimeout(this.codeCheckDebounce);
+  }
+
+  get salaryValidation(): SalaryValidationResult {
+    const raw = (this.draft.basicSalary ?? '').trim() || (this.draft.salary ?? '').trim();
+    return validateSalaryDisplay(raw);
   }
 
   get currentCategory() {
@@ -222,11 +237,11 @@ export class JobOrderWizardComponent implements OnInit, OnDestroy {
       case 2:
         return true;
       case 3:
-        return true;
+        return this.salaryValidation.valid;
       case 4:
         return true;
       case 5:
-        return Boolean(this.draft.title?.trim());
+        return Boolean(this.draft.title?.trim() && this.salaryValidation.valid);
       default:
         return true;
     }
@@ -244,7 +259,10 @@ export class JobOrderWizardComponent implements OnInit, OnDestroy {
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      this.errorMessage = 'Vui lòng điền đủ các trường bắt buộc ở bước hiện tại.';
+      this.errorMessage =
+        this.currentStep === 3 && !this.salaryValidation.valid
+          ? this.salaryValidation.message
+          : 'Vui lòng điền đủ các trường bắt buộc ở bước hiện tại.';
     }
   }
 
@@ -700,11 +718,23 @@ export class JobOrderWizardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Đồng bộ lương cơ bản và trường salary
-    if (this.draft.basicSalary?.trim() && !this.draft.salary?.trim()) {
-      this.draft.salary = this.draft.basicSalary.trim();
-    } else if (this.draft.salary?.trim() && !this.draft.basicSalary?.trim()) {
-      this.draft.basicSalary = this.draft.salary.trim();
+    // Đồng bộ lương cơ bản và trường salary hiển thị
+    const editedBasic = (this.draft.basicSalary || '').trim();
+    const editedSalary = (this.draft.salary || '').trim();
+    if (editedBasic) {
+      this.draft.salary = editedBasic;
+      this.draft.basicSalary = editedBasic;
+    } else if (editedSalary) {
+      this.draft.basicSalary = editedSalary;
+      this.draft.salary = editedSalary;
+    }
+
+    const salaryCheck = validateSalaryDisplay(this.draft.basicSalary || this.draft.salary);
+    if (!salaryCheck.valid) {
+      this.errorMessage = salaryCheck.message;
+      this.currentStep = 3;
+      this.toast.show(salaryCheck.message, 'warning');
+      return;
     }
 
     this.isSaving = true;

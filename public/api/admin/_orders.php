@@ -9,6 +9,22 @@ const VIEJAP_JOB_ORDER_CATEGORIES = [
 ];
 
 const VIEJAP_ORDER_TRASH_RETENTION_DAYS = 10;
+const VIEJAP_JOB_ORDER_SALARY_MAX_LENGTH = 40;
+
+function admin_job_order_text_length(string $value): int
+{
+    $trimmed = trim($value);
+    if ($trimmed === '') {
+        return 0;
+    }
+    if (function_exists('mb_strlen')) {
+        return (int) mb_strlen($trimmed, 'UTF-8');
+    }
+    if (preg_match_all('/./u', $trimmed, $matches) !== false) {
+        return count($matches[0]);
+    }
+    return strlen($trimmed);
+}
 
 function admin_job_order_seed_data(): array
 {
@@ -1725,11 +1741,32 @@ function admin_job_order_normalize_payload(array $payload, ?array $existing = nu
         admin_respond(422, ['message' => 'Trạng thái đơn hàng không hợp lệ.']);
     }
 
-    $basicSalary = substr(admin_job_order_text($payload, 'basicSalary', (string) ($existing['basicSalary'] ?? '')), 0, 120);
-    $salary = substr(admin_job_order_text($payload, 'salary', (string) ($existing['salary'] ?? '')), 0, 100);
+    $rawBasicSalary = admin_job_order_text($payload, 'basicSalary', (string) ($existing['basicSalary'] ?? ''));
+    $rawSalary = admin_job_order_text($payload, 'salary', (string) ($existing['salary'] ?? ''));
+
+    $salaryModified = array_key_exists('basicSalary', $payload) || array_key_exists('salary', $payload);
+    if ($salaryModified || $status === 'published') {
+        $basicLen = admin_job_order_text_length($rawBasicSalary);
+        $salaryLen = admin_job_order_text_length($rawSalary);
+        $maxSalaryLen = max($basicLen, $salaryLen);
+        if ($maxSalaryLen > VIEJAP_JOB_ORDER_SALARY_MAX_LENGTH) {
+            $excess = $maxSalaryLen - VIEJAP_JOB_ORDER_SALARY_MAX_LENGTH;
+            admin_respond(422, [
+                'message' => sprintf(
+                    'Mức lương hiển thị đã đạt %d/%d ký tự (vượt %d ký tự). Vui lòng tối ưu nội dung ngắn gọn để đảm bảo trình bày trên website và poster.',
+                    $maxSalaryLen,
+                    VIEJAP_JOB_ORDER_SALARY_MAX_LENGTH,
+                    $excess
+                ),
+            ]);
+        }
+    }
+
+    $basicSalary = $rawBasicSalary;
+    $salary = $rawSalary;
     if ($basicSalary !== '' && ($salary === '' || (array_key_exists('basicSalary', $payload) && !array_key_exists('salary', $payload)))) {
         $salary = $basicSalary;
-    } elseif ($salary !== '' && $basicSalary === '') {
+    } elseif ($salary !== '' && ($basicSalary === '' || (array_key_exists('salary', $payload) && !array_key_exists('basicSalary', $payload)))) {
         $basicSalary = $salary;
     }
 

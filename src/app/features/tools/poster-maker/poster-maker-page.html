@@ -113,15 +113,25 @@
             ></textarea>
           </label>
 
-          <label class="field field-full">
-            <span>Mức lương hiển thị (mỗi dòng một mục)</span>
+          <label class="field field-full" [class.field-invalid]="!salaryValidation.valid">
+            <span class="field-label-row">
+              <span>Mức lương hiển thị (tối đa {{ salaryMaxLength }} ký tự)</span>
+              <span class="char-counter" [class.over-limit]="!salaryValidation.valid">
+                {{ salaryValidation.length }}/{{ salaryMaxLength }} ký tự
+              </span>
+            </span>
             <textarea
               name="salary"
               [(ngModel)]="data.salary"
               rows="2"
               maxlength="160"
-              placeholder="Lương cơ bản: 192.000 yên&#10;Thực lĩnh: ~136.819 yên"
+              [class.input-over-limit]="!salaryValidation.valid"
+              placeholder="Ví dụ: Lương cơ bản: 1.049 yên/giờ"
             ></textarea>
+            <span class="field-limit-alert" *ngIf="!salaryValidation.valid" role="alert">
+              <i class="fas fa-triangle-exclamation"></i>
+              <span>{{ salaryValidation.message }}</span>
+            </span>
           </label>
 
           <label class="field field-full">
@@ -430,7 +440,12 @@
         ></canvas>
       </div>
 
-      <p class="status-message error" *ngIf="renderError">
+      <p class="status-message error" *ngIf="!salaryValidation.valid" role="alert">
+        <i class="fas fa-triangle-exclamation"></i>
+        {{ salaryValidation.message }}
+      </p>
+
+      <p class="status-message error" *ngIf="renderError && salaryValidation.valid">
         <i class="fas fa-circle-exclamation"></i>
         {{ renderError }}
       </p>
@@ -444,7 +459,7 @@
           type="button"
           class="btn-create-order-action"
           (click)="exportToJobOrder()"
-          [disabled]="rendering"
+          [disabled]="rendering || !salaryValidation.valid"
           title="Chuyển dữ liệu và poster sang Form tạo đơn hàng tuyển dụng trên website"
         >
           <i class="fas fa-file-export"></i>

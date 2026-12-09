@@ -34,4 +34,35 @@ describe('PosterMakerPage', () => {
     expect(component.data.title).toBe('LINH KIỆN ĐIỆN TỬ');
     expect(component.data.registrationUrl).toContain('zalo.me');
   });
+
+  it('should warn and block download/export when salary exceeds 40 characters', async () => {
+    await TestBed.configureTestingModule({
+      imports: [PosterMakerPage],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(PosterMakerPage);
+    const component = fixture.componentInstance;
+
+    component.data.salary = 'Lương cơ bản: 1.049 yên/giờ';
+    fixture.detectChanges();
+    expect(component.salaryValidation.valid).toBeTrue();
+    expect(component.canDownloadPoster()).toBeTrue();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.field-limit-alert')).toBeNull();
+
+    component.data.salary = 'Lương cơ bản: 192.000 yên/tháng + thực lĩnh ~145.000 yên';
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const alertBox = compiled.querySelector('.field-limit-alert');
+    expect(component.salaryValidation.valid).toBeFalse();
+    expect(component.canDownloadPoster()).toBeFalse();
+    expect(alertBox?.textContent).toContain('tối ưu nội dung');
+
+    await component.downloadPoster('png');
+    expect(component.renderError).toContain('tối ưu nội dung');
+
+    component.renderError = '';
+    await component.exportToJobOrder();
+    expect(component.renderError).toContain('tối ưu nội dung');
+  });
 });

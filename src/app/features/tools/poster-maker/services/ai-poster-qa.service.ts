@@ -1,5 +1,9 @@
 import { Injectable } from '@angular/core';
 import { RecruitmentPosterData } from '../poster-maker.model';
+import {
+  SALARY_DISPLAY_MAX_LENGTH,
+  validateSalaryDisplay,
+} from '../../../../core/utils/salary-validation';
 
 export interface PosterQaIssue {
   type:
@@ -96,6 +100,17 @@ export class AiPosterQaService {
         message: 'Mức lương chưa được điền cụ thể.',
         autoFixable: false,
       });
+    } else {
+      const salaryCheck = validateSalaryDisplay(data.salary);
+      if (!salaryCheck.valid) {
+        issues.push({
+          type: 'text_overflow',
+          field: 'salary',
+          severity: 'high',
+          message: `Mức lương hiển thị vượt giới hạn ${SALARY_DISPLAY_MAX_LENGTH} ký tự (${salaryCheck.length}/${SALARY_DISPLAY_MAX_LENGTH}). Vui lòng tối ưu nội dung.`,
+          autoFixable: false,
+        });
+      }
     }
 
     // 5. Kiểm tra định dạng ngày phỏng vấn

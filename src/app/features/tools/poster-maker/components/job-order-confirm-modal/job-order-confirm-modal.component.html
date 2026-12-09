@@ -252,6 +252,13 @@
               </div>
             }
 
+            @if (!salaryValidation.valid) {
+              <div class="fields-alert-box error" role="alert">
+                <i class="fas fa-triangle-exclamation"></i>
+                <div>{{ salaryValidation.message }}</div>
+              </div>
+            }
+
             @if (errorMessage) {
               <div class="fields-alert-box error">
                 <i class="fas fa-circle-exclamation"></i>
@@ -391,18 +398,30 @@
               </div>
 
               <div class="field-item">
-                <label class="field-label" for="confirmOrderSalary">
-                  Mức lương & Thu nhập
+                <label class="field-label field-label-row" for="confirmOrderSalary">
+                  <span>Mức lương hiển thị (tối đa {{ salaryMaxLength }} ký tự)</span>
+                  <span class="char-counter" [class.over-limit]="!salaryValidation.valid">
+                    {{ salaryValidation.length }}/{{ salaryMaxLength }} ký tự
+                  </span>
                 </label>
                 <textarea
                   id="confirmOrderSalary"
                   rows="2"
+                  maxlength="160"
                   class="form-control-textarea fw-semibold"
+                  [class.input-over-limit]="!salaryValidation.valid"
                   [(ngModel)]="jobSalary"
                   (input)="onFieldChanged()"
-                  placeholder="Lương cơ bản: 192.000 yên/tháng&#10;Thực lĩnh: ~136.000 yên"
+                  placeholder="Ví dụ: Lương cơ bản: 1.049 yên/giờ"
                 ></textarea>
-                <small class="field-helper">Mỗi dòng sẽ hiển thị như một mục lương cụ thể.</small>
+                @if (!salaryValidation.valid) {
+                  <div class="field-limit-alert" role="alert">
+                    <i class="fas fa-triangle-exclamation"></i>
+                    <span>{{ salaryValidation.message }}</span>
+                  </div>
+                } @else {
+                  <small class="field-helper">Tối đa {{ salaryMaxLength }} ký tự để hiển thị gọn đẹp trên thẻ đơn hàng website.</small>
+                }
               </div>
             </fieldset>
 

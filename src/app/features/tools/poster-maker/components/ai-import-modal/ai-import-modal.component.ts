@@ -19,6 +19,11 @@ import { AiOrderExtractorService } from '../../services/ai-order-extractor.servi
 import { AiPosterQaService, MAX_AUTO_RETRY, PosterQaReport } from '../../services/ai-poster-qa.service';
 import { POSTER_TEMPLATES } from '../../templates/poster-template-registry';
 import { TemplateGalleryComponent } from '../template-gallery/template-gallery.component';
+import {
+  SALARY_DISPLAY_MAX_LENGTH,
+  SalaryValidationResult,
+  validateSalaryDisplay,
+} from '../../../../../core/utils/salary-validation';
 
 export type AiWorkflowStep = 'select_template' | 'upload' | 'scanning' | 'review_data' | 'qa_preview';
 
@@ -59,6 +64,7 @@ export class AiImportModalComponent implements OnInit {
 
   readonly Math = Math;
   readonly Boolean = Boolean;
+  readonly salaryMaxLength = SALARY_DISPLAY_MAX_LENGTH;
 
   currentStep: AiWorkflowStep = 'select_template';
   templateConfirmed = false;
@@ -116,6 +122,10 @@ export class AiImportModalComponent implements OnInit {
       this.currentPosterData?.title &&
       this.currentPosterData.title !== 'TÊN ĐƠN HÀNG TUYỂN DỤNG'
     );
+  }
+
+  get stagedSalaryValidation(): SalaryValidationResult {
+    return validateSalaryDisplay(this.stagedPosterData?.salary);
   }
 
   get selectedTemplateName(): string {
@@ -398,6 +408,12 @@ export class AiImportModalComponent implements OnInit {
     if (!this.stagedPosterData) {
       return;
     }
+    const salaryCheck = this.stagedSalaryValidation;
+    if (!salaryCheck.valid) {
+      this.exportMessage = salaryCheck.message;
+      alert(salaryCheck.message);
+      return;
+    }
     this.assembleStagedAssets();
     if (!this.hasAllRequiredPhotos) {
       alert(`Vui lòng cung cấp đủ ${this.requiredPhotoCount} ảnh bắt buộc (Ảnh 1, Ảnh 2...) trước khi tiếp tục.`);
@@ -428,6 +444,12 @@ export class AiImportModalComponent implements OnInit {
 
   applyAndCreateWebsiteOrder(): void {
     if (!this.stagedPosterData) {
+      return;
+    }
+    const salaryCheck = this.stagedSalaryValidation;
+    if (!salaryCheck.valid) {
+      this.exportMessage = salaryCheck.message;
+      alert(salaryCheck.message);
       return;
     }
     this.assembleStagedAssets();
@@ -461,6 +483,12 @@ export class AiImportModalComponent implements OnInit {
   }
 
   async proceedToQaAndPreview(): Promise<void> {
+    const salaryCheck = this.stagedSalaryValidation;
+    if (!salaryCheck.valid) {
+      this.exportMessage = salaryCheck.message;
+      alert(salaryCheck.message);
+      return;
+    }
     this.assembleStagedAssets();
     if (!this.hasAllRequiredPhotos) {
       alert(`Vui lòng cung cấp đủ ${this.requiredPhotoCount} ảnh bắt buộc (Ảnh 1, Ảnh 2...) trước khi xem trước.`);
@@ -533,6 +561,12 @@ export class AiImportModalComponent implements OnInit {
   }
 
   async downloadDirectly(format: 'png' | 'jpg' | 'pdf'): Promise<void> {
+    const salaryCheck = this.stagedSalaryValidation;
+    if (!salaryCheck.valid) {
+      this.exportMessage = salaryCheck.message;
+      alert(salaryCheck.message);
+      return;
+    }
     const canvas = this.qaCanvasRef?.nativeElement;
     if (!canvas) {
       return;

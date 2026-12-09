@@ -343,9 +343,25 @@
             <fieldset class="form-section">
               <legend class="section-legend">2. Lương & Nơi làm việc</legend>
               <div class="fields-row">
-                <label class="field-box full">
-                  <span class="field-label">Mức lương hiển thị trên Poster</span>
-                  <textarea rows="2" [(ngModel)]="stagedPosterData.salary" class="form-textarea fw-semibold" placeholder="Mỗi dòng một mức lương..."></textarea>
+                <label class="field-box full" [class.field-invalid]="!stagedSalaryValidation.valid">
+                  <span class="field-label-row">
+                    <span class="field-label">Mức lương hiển thị trên Poster (tối đa {{ salaryMaxLength }} ký tự)</span>
+                    <span class="char-counter" [class.over-limit]="!stagedSalaryValidation.valid">
+                      {{ stagedSalaryValidation.length }}/{{ salaryMaxLength }} ký tự
+                    </span>
+                  </span>
+                  <textarea
+                    rows="2"
+                    maxlength="160"
+                    [(ngModel)]="stagedPosterData.salary"
+                    [class.input-over-limit]="!stagedSalaryValidation.valid"
+                    class="form-textarea fw-semibold"
+                    placeholder="Ví dụ: Lương cơ bản: 1.049 yên/giờ"
+                  ></textarea>
+                  <div class="field-limit-alert" *ngIf="!stagedSalaryValidation.valid" role="alert">
+                    <i class="fas fa-triangle-exclamation"></i>
+                    <span>{{ stagedSalaryValidation.message }}</span>
+                  </div>
                   <small class="salary-helper" *ngIf="extractedOrder?.salary?.basic?.value">
                     Cơ bản: {{ extractedOrder?.salary?.basic?.value?.toLocaleString() }} JPY · Thực lĩnh: ~{{ extractedOrder?.salary?.take_home?.value?.toLocaleString() }} JPY
                   </small>
@@ -451,7 +467,7 @@
 
           <!-- Bảng hành động bên phải -->
           <div class="qa-actions-col">
-            <div class="qa-status-box" [class.success]="qaReport?.status === 'PASS'">
+            <div class="qa-status-box" [class.success]="qaReport?.status === 'PASS' && stagedSalaryValidation.valid" *ngIf="stagedSalaryValidation.valid && qaReport?.status === 'PASS'">
               <div class="status-icon-circle">
                 <i class="fas fa-circle-check"></i>
               </div>
@@ -461,10 +477,16 @@
               </div>
             </div>
 
+            <div class="field-limit-alert" *ngIf="!stagedSalaryValidation.valid" role="alert">
+              <i class="fas fa-triangle-exclamation"></i>
+              <span>{{ stagedSalaryValidation.message }}</span>
+            </div>
+
             <div class="website-order-direct-box">
               <button
                 type="button"
                 class="btn-create-order-highlight"
+                [disabled]="!stagedSalaryValidation.valid"
                 (click)="applyAndCreateWebsiteOrder()"
                 title="Tạo đơn tuyển dụng trực tiếp trên website từ dữ liệu và poster này"
               >
@@ -474,14 +496,14 @@
 
             <div class="export-group">
               <span class="export-label">Tải xuống poster ngay:</span>
-              <button type="button" class="btn-export-primary" (click)="downloadDirectly('png')" [disabled]="exporting">
+              <button type="button" class="btn-export-primary" (click)="downloadDirectly('png')" [disabled]="exporting || !stagedSalaryValidation.valid">
                 <i class="fas fa-download me-2"></i> Tải ảnh nét cao (PNG)
               </button>
               <div class="export-sub-buttons">
-                <button type="button" class="btn-export-secondary" (click)="downloadDirectly('jpg')" [disabled]="exporting">
+                <button type="button" class="btn-export-secondary" (click)="downloadDirectly('jpg')" [disabled]="exporting || !stagedSalaryValidation.valid">
                   <i class="fas fa-file-image me-1"></i> Ảnh nhẹ (JPG)
                 </button>
-                <button type="button" class="btn-export-secondary" (click)="downloadDirectly('pdf')" [disabled]="exporting">
+                <button type="button" class="btn-export-secondary" (click)="downloadDirectly('pdf')" [disabled]="exporting || !stagedSalaryValidation.valid">
                   <i class="fas fa-file-pdf me-1"></i> File in (PDF)
                 </button>
               </div>
@@ -524,6 +546,7 @@
           type="button"
           class="btn-footer-outline text-primary"
           *ngIf="currentStep === 'review_data'"
+          [disabled]="!stagedSalaryValidation.valid"
           (click)="proceedToQaAndPreview()"
         >
           <i class="fas fa-eye me-1"></i> Xem trước poster
@@ -533,6 +556,7 @@
           type="button"
           class="btn-footer-primary"
           *ngIf="currentStep === 'review_data'"
+          [disabled]="!stagedSalaryValidation.valid"
           (click)="applyDirectlyToForm()"
         >
           <i class="fas fa-check-circle me-1"></i> Áp dụng vào Poster
@@ -552,6 +576,7 @@
           type="button"
           class="btn-footer-primary"
           *ngIf="currentStep === 'qa_preview'"
+          [disabled]="!stagedSalaryValidation.valid"
           (click)="applyDirectlyToForm()"
         >
           <i class="fas fa-check-circle me-1"></i> Hoàn tất & Điền vào trang

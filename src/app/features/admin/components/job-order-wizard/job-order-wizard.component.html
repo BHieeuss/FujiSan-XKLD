@@ -422,19 +422,32 @@
         </div>
 
         <div class="form-grid">
-          <!-- Lương cơ bản -->
+          <!-- Lương cơ bản / Hiển thị -->
           <div class="form-group field-highlight-blue">
-            <label for="basicSalary">
-              <span>Lương cơ bản (Gross) <b>*</b></span>
-              <small>Trước khi trừ thuế, BH, KTX</small>
+            <label for="basicSalary" class="field-label-row">
+              <span>Mức lương cơ bản hiển thị (tối đa {{ salaryMaxLength }} ký tự) <b>*</b></span>
+              <span class="char-counter" [class.over-limit]="!salaryValidation.valid">
+                {{ salaryValidation.length }}/{{ salaryMaxLength }} ký tự
+              </span>
             </label>
             <input
               id="basicSalary"
               type="text"
+              maxlength="160"
+              [class.input-over-limit]="!salaryValidation.valid"
               [(ngModel)]="draft.basicSalary"
-              placeholder="Ví dụ: 185.000 Yên/tháng (~ 31.500.000 VNĐ)"
+              (ngModelChange)="draft.salary = $event"
+              placeholder="Ví dụ: 185.000 Yên/tháng (~ 31tr)"
               required
             />
+            @if (!salaryValidation.valid) {
+              <div class="field-limit-alert" role="alert">
+                <i class="fas fa-triangle-exclamation"></i>
+                <span>{{ salaryValidation.message }}</span>
+              </div>
+            } @else {
+              <small>Trước khi trừ thuế, BH, KTX — tối đa {{ salaryMaxLength }} ký tự để hiển thị chuẩn trên thẻ website &amp; poster.</small>
+            }
           </div>
 
           <!-- Lương thực lĩnh -->
@@ -1234,8 +1247,8 @@
               <strong>{{ draft.location || 'Nhật Bản' }}</strong>
             </div>
             <div class="summary-item">
-              <span>Lương cơ bản</span>
-              <strong class="text-danger">{{ draft.basicSalary || draft.salary || 'Chưa nhập' }}</strong>
+              <span>Lương cơ bản ({{ salaryValidation.length }}/{{ salaryMaxLength }} ký tự)</span>
+              <strong [class.text-danger]="true">{{ draft.basicSalary || draft.salary || 'Chưa nhập' }}</strong>
             </div>
             <div class="summary-item">
               <span>Lương thực lĩnh dự kiến</span>
@@ -1276,6 +1289,12 @@
         </div>
 
         <!-- SAVE ACTIONS BAR -->
+        @if (!salaryValidation.valid) {
+          <div class="field-limit-alert" role="alert" style="margin-bottom: 1rem;">
+            <i class="fas fa-triangle-exclamation"></i>
+            <span>{{ salaryValidation.message }}</span>
+          </div>
+        }
         <div class="final-actions-panel">
           <div class="action-info">
             <i class="fas fa-shield-halved"></i>

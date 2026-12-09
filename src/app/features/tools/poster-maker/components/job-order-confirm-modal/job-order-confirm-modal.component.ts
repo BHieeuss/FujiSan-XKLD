@@ -30,6 +30,11 @@ import {
   RecruitmentPosterData,
 } from '../../poster-maker.model';
 import { exportPosterAsBlob } from '../../poster-renderer';
+import {
+  SALARY_DISPLAY_MAX_LENGTH,
+  SalaryValidationResult,
+  validateSalaryDisplay,
+} from '../../../../../core/utils/salary-validation';
 
 export type JobConfirmStep =
   | 'ask_prompt' // Bước 1: Hỏi quản trị viên có muốn tạo đơn hàng website không
@@ -58,6 +63,7 @@ export class JobOrderConfirmModalComponent implements OnInit {
   @Output() resetForNewPoster = new EventEmitter<void>();
 
   readonly categories = JOB_ORDER_CATEGORIES;
+  readonly salaryMaxLength = SALARY_DISPLAY_MAX_LENGTH;
 
   currentStep: JobConfirmStep = 'ask_prompt';
 
@@ -121,11 +127,16 @@ export class JobOrderConfirmModalComponent implements OnInit {
     return getJobOrderCategory(this.draft.category);
   }
 
+  get salaryValidation(): SalaryValidationResult {
+    return validateSalaryDisplay(this.jobSalary);
+  }
+
   get isFormValid(): boolean {
     return Boolean(
       this.draft.title?.trim() &&
         this.draft.category &&
         this.draft.description?.trim() &&
+        this.salaryValidation.valid &&
         (this.uploadedPosterUrl || this.posterPreviewUrl || this.draft.imageUrl),
     );
   }
@@ -198,6 +209,11 @@ export class JobOrderConfirmModalComponent implements OnInit {
       return;
     }
 
+    if (!this.salaryValidation.valid) {
+      this.errorMessage = this.salaryValidation.message;
+      return;
+    }
+
     if (!this.isFormValid) {
       this.errorMessage = `Vui lòng bổ sung: ${this.missingFields.join(', ')}`;
       return;
@@ -256,6 +272,7 @@ export class JobOrderConfirmModalComponent implements OnInit {
         orderCode: this.jobOrderCode?.trim() || undefined,
         location: this.jobLocation?.trim() || undefined,
         salary: this.jobSalary?.trim() || undefined,
+        basicSalary: this.jobSalary?.trim() || undefined,
         ageRange: this.jobAgeRange?.trim() || undefined,
         requirements: this.jobRequirements?.trim() || undefined,
         departureMonth: this.jobDeparture?.trim() || undefined,
