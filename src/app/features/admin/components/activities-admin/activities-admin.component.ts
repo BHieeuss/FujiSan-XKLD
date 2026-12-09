@@ -37,6 +37,7 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
   // View state
   currentMode: 'list' | 'designer' = 'list';
   previewDevice: 'desktop' | 'mobile' = 'desktop';
+  mobileDesignerPane: 'editor' | 'preview' = 'editor';
 
   // Data
   activities: ActivityItem[] = [];
@@ -183,6 +184,7 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
     this.qualityReport = null;
     this.currentMode = 'designer';
     this.activeDesignerTab = 'blocks';
+    this.mobileDesignerPane = 'editor';
   }
 
   openCreateFromTemplate(template: ActivityTemplate): void {
@@ -206,6 +208,7 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
     this.qualityReport = null;
     this.currentMode = 'designer';
     this.activeDesignerTab = 'blocks';
+    this.mobileDesignerPane = 'editor';
     this.toast.info(`Đã áp dụng mẫu: "${template.name}". Bạn có thể tự do chỉnh sửa.`);
   }
 
@@ -219,6 +222,7 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
         this.qualityReport = res.quality;
         this.currentMode = 'designer';
         this.activeDesignerTab = 'blocks';
+        this.mobileDesignerPane = 'editor';
         this.isLoading = false;
       },
       error: (err) => {
@@ -226,6 +230,11 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
         this.isLoading = false;
       },
     });
+  }
+
+  setPreviewDevice(device: 'desktop' | 'mobile'): void {
+    this.previewDevice = device;
+    this.mobileDesignerPane = 'preview';
   }
 
   exitDesigner(): void {
@@ -243,6 +252,7 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
     if (!this.activityForm.title?.trim()) {
       this.toast.warning('Vui lòng nhập tiêu đề hoạt động.');
       this.activeDesignerTab = 'meta';
+      this.mobileDesignerPane = 'editor';
       return;
     }
     this.saveActivity('published');

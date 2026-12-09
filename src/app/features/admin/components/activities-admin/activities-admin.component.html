@@ -120,7 +120,7 @@
 
         <div class="filter-group">
           <!-- Category Filter -->
-          <select class="filter-select" [(ngModel)]="filterCategory" (ngModelChange)="onFilterChange()">
+          <select class="filter-select" [(ngModel)]="filterCategory" (ngModelChange)="onFilterChange()" aria-label="Lọc theo danh mục">
             <option value="all">Tất cả danh mục</option>
             @for (cat of categories; track cat.id) {
               <option [value]="cat.id">{{ cat.name }}</option>
@@ -128,7 +128,7 @@
           </select>
 
           <!-- Level Filter -->
-          <select class="filter-select" [(ngModel)]="filterLevel" (ngModelChange)="onFilterChange()">
+          <select class="filter-select" [(ngModel)]="filterLevel" (ngModelChange)="onFilterChange()" aria-label="Lọc theo cấp độ">
             <option value="all">Tất cả cấp độ</option>
             <option value="standard">Tiêu chuẩn</option>
             <option value="featured">Nổi bật</option>
@@ -137,7 +137,7 @@
           </select>
 
           <!-- Status Filter -->
-          <select class="filter-select" [(ngModel)]="filterStatus" (ngModelChange)="onFilterChange()">
+          <select class="filter-select" [(ngModel)]="filterStatus" (ngModelChange)="onFilterChange()" aria-label="Lọc theo trạng thái">
             <option value="all">Tất cả trạng thái</option>
             <option value="published">Đã xuất bản</option>
             <option value="draft">Bản nháp</option>
@@ -147,7 +147,7 @@
           </select>
 
           <!-- Position Filter -->
-          <select class="filter-select" [(ngModel)]="filterPosition" (ngModelChange)="onFilterChange()">
+          <select class="filter-select" [(ngModel)]="filterPosition" (ngModelChange)="onFilterChange()" aria-label="Lọc theo vị trí hiển thị">
             <option value="all">Mọi vị trí hiển thị</option>
             <option value="featured">Banner Nổi bật</option>
             <option value="hot">Dải tin HOT</option>
@@ -232,21 +232,21 @@
                     </td>
 
                     <!-- Cấp độ độc lập -->
-                    <td class="col-level">
+                    <td class="col-level" data-label="Cấp độ">
                       <span class="badge-level" [ngClass]="getLevelBadgeClass(item.level)">
                         {{ getLevelLabel(item.level) }}
                       </span>
                     </td>
 
                     <!-- Trạng thái độc lập -->
-                    <td class="col-status">
+                    <td class="col-status" data-label="Trạng thái">
                       <span class="badge-status" [ngClass]="getStatusBadgeClass(item.status)">
                         {{ getStatusLabel(item.status) }}
                       </span>
                     </td>
 
                     <!-- Vị trí hiển thị -->
-                    <td class="col-positions">
+                    <td class="col-positions" data-label="Hiển thị">
                       <div class="positions-pill-list">
                         @for (pos of item.displayConfig.positions; track pos) {
                           <span class="pos-badge" [class.pos-featured]="pos === 'featured'" [class.pos-hot]="pos === 'hot'">
@@ -257,7 +257,7 @@
                     </td>
 
                     <!-- Lượt xem -->
-                    <td class="col-metrics">
+                    <td class="col-metrics" data-label="Lượt xem">
                       <div class="metric-counter">
                         <i class="fas fa-eye text-muted"></i>
                         <span>{{ item.metrics?.viewCount || item.viewCount || 0 | number }}</span>
@@ -265,12 +265,12 @@
                     </td>
 
                     <!-- Ngày sự kiện / Tạo -->
-                    <td class="col-date">
+                    <td class="col-date" data-label="Thời gian">
                       <span class="date-text">{{ item.eventDate || item.createdAt }}</span>
                     </td>
 
                     <!-- Nút thao tác -->
-                    <td class="col-actions">
+                    <td class="col-actions" data-label="Thao tác">
                       <div class="action-buttons-group">
                         <!-- Sửa / Mở Designer -->
                         @if (auth.hasPermission('activities.update')) {
@@ -374,41 +374,41 @@
       <!-- Designer Navigation Bar -->
       <header class="designer-topbar">
         <div class="topbar-left">
-          <button type="button" class="btn btn-outline btn-sm" (click)="exitDesigner()">
+          <button type="button" class="btn btn-outline btn-sm btn-back-list" (click)="exitDesigner()" aria-label="Quay lại danh sách">
             <i class="fas fa-arrow-left"></i>
-            Quay lại danh sách
+            <span class="btn-back-label">Quay lại danh sách</span>
           </button>
           <div class="designer-title-info">
             <span class="badge-status" [ngClass]="getStatusBadgeClass(activityForm.status || 'draft')">
               {{ getStatusLabel(activityForm.status || 'draft') }}
             </span>
-            <h2 class="designer-heading">
+            <h2 class="designer-heading" [title]="activityForm.title || 'Hoạt động chưa đặt tiêu đề'">
               {{ activityForm.title || 'Hoạt động chưa đặt tiêu đề' }}
             </h2>
           </div>
         </div>
 
         <div class="topbar-center">
-          <div class="device-switch">
+          <div class="device-switch" role="group" aria-label="Khung xem trước thiết bị">
             <button
               type="button"
               class="device-btn"
               [class.active]="previewDevice === 'desktop'"
-              (click)="previewDevice = 'desktop'"
+              (click)="setPreviewDevice('desktop')"
               title="Xem giao diện trên máy tính"
             >
               <i class="fas fa-desktop"></i>
-              Máy tính
+              <span>Máy tính</span>
             </button>
             <button
               type="button"
               class="device-btn"
               [class.active]="previewDevice === 'mobile'"
-              (click)="previewDevice = 'mobile'"
+              (click)="setPreviewDevice('mobile')"
               title="Xem giao diện trên điện thoại"
             >
               <i class="fas fa-mobile-screen"></i>
-              Điện thoại
+              <span>Điện thoại</span>
             </button>
           </div>
         </div>
@@ -421,7 +421,7 @@
             title="Kiểm định chất lượng trước khi xuất bản"
           >
             <i class="fas fa-shield-halved text-primary"></i>
-            Chấm điểm ({{ qualityReport?.score || '--' }}/100)
+            <span>Chấm điểm ({{ qualityReport?.score || '--' }}/100)</span>
           </button>
 
           <button
@@ -431,7 +431,7 @@
             (click)="saveDraft()"
           >
             <i class="fas fa-floppy-disk"></i>
-            Lưu nháp
+            <span>Lưu nháp</span>
           </button>
 
           @if (auth.hasPermission('activities.publish')) {
@@ -442,16 +442,42 @@
               (click)="saveAndPublish()"
             >
               <i class="fas fa-paper-plane"></i>
-              {{ activityForm.status === 'published' ? 'Lưu & Cập nhật' : 'Xuất bản ngay' }}
+              <span>{{ activityForm.status === 'published' ? 'Lưu & Cập nhật' : 'Xuất bản ngay' }}</span>
             </button>
           }
         </div>
       </header>
 
+      <!-- Mobile / Compact Switcher: Soạn thảo <-> Xem trước thực tế -->
+      <div class="mobile-pane-switcher" role="tablist" aria-label="Chế độ hiển thị trình thiết kế">
+        <button
+          type="button"
+          role="tab"
+          class="pane-switch-btn"
+          [class.active]="mobileDesignerPane === 'editor'"
+          [attr.aria-selected]="mobileDesignerPane === 'editor'"
+          (click)="mobileDesignerPane = 'editor'"
+        >
+          <i class="fas fa-pen-to-square"></i>
+          <span>Soạn thảo ({{ activityForm.blocks?.length || 0 }})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="pane-switch-btn"
+          [class.active]="mobileDesignerPane === 'preview'"
+          [attr.aria-selected]="mobileDesignerPane === 'preview'"
+          (click)="mobileDesignerPane = 'preview'"
+        >
+          <i class="fas fa-eye"></i>
+          <span>Xem trước ({{ previewDevice === 'mobile' ? 'Điện thoại' : 'Máy tính' }})</span>
+        </button>
+      </div>
+
       <!-- Designer Main Body (Editor on Left, Live Preview on Right) -->
       <div class="designer-body">
         <!-- LEFT PANEL: Editor Tabs & Controls -->
-        <div class="designer-editor-panel">
+        <div class="designer-editor-panel" [class.pane-hidden]="mobileDesignerPane !== 'editor'">
           <!-- Editor Sub-Tabs -->
           <div class="editor-tabs">
             <button
@@ -461,7 +487,7 @@
               (click)="activeDesignerTab = 'blocks'"
             >
               <i class="fas fa-cubes"></i>
-              Khối nội dung ({{ activityForm.blocks?.length || 0 }})
+              <span>Khối nội dung ({{ activityForm.blocks?.length || 0 }})</span>
             </button>
 
             <button
@@ -471,7 +497,7 @@
               (click)="activeDesignerTab = 'meta'"
             >
               <i class="fas fa-sliders"></i>
-              Thông tin cơ bản
+              <span>Thông tin cơ bản</span>
             </button>
 
             <button
@@ -481,7 +507,7 @@
               (click)="activeDesignerTab = 'display'"
             >
               <i class="fas fa-bullhorn"></i>
-              Cấp độ & Hiển thị
+              <span>Cấp độ & Hiển thị</span>
             </button>
 
             <button
@@ -491,7 +517,7 @@
               (click)="activeDesignerTab = 'seo'"
             >
               <i class="fas fa-magnifying-glass"></i>
-              SEO & Mạng xã hội
+              <span>SEO & Mạng xã hội</span>
             </button>
           </div>
 
@@ -670,7 +696,7 @@
                                 <img [src]="block.meta!.url" alt="Block Image" class="block-thumb-preview" />
                               </div>
                             }
-                            <div class="d-flex align-items-center gap-2">
+                            <div class="block-upload-row d-flex align-items-center gap-2">
                               <input
                                 #blockFileInput
                                 type="file"
@@ -715,7 +741,7 @@
                         </div>
                         <div class="gallery-builder-box">
                           <label class="form-label">Thêm ảnh vào bộ sưu tập:</label>
-                          <div class="d-flex align-items-center gap-2 mb-2">
+                          <div class="block-upload-row d-flex align-items-center gap-2 mb-2">
                             <input
                               #galleryFileInput
                               type="file"
@@ -835,7 +861,7 @@
                       @if (block.type === 'callout') {
                         <div class="form-group">
                           <label class="form-label">Loại hộp thông báo:</label>
-                          <select class="form-control" [(ngModel)]="block.meta!.calloutType">
+                          <select class="form-control" [(ngModel)]="block.meta!.calloutType" aria-label="Loại hộp thông báo">
                             <option value="info">Thông tin (Xanh dương)</option>
                             <option value="tip">Mẹo / Ý nghĩa (Xanh lá)</option>
                             <option value="warning">Lưu ý (Vàng cam)</option>
@@ -942,7 +968,7 @@
                 </div>
                 <div class="form-group">
                   <label class="form-label">Danh mục hoạt động:</label>
-                  <select class="form-control" [(ngModel)]="activityForm.category">
+                  <select class="form-control" [(ngModel)]="activityForm.category" aria-label="Danh mục hoạt động">
                     @for (cat of categories; track cat.id) {
                       <option [value]="cat.id">{{ cat.name }}</option>
                     }
@@ -1264,7 +1290,7 @@
         </div>
 
         <!-- RIGHT PANEL: Reactive Live Preview -->
-        <div class="designer-preview-panel">
+        <div class="designer-preview-panel" [class.pane-hidden]="mobileDesignerPane !== 'preview'">
           <div class="preview-device-frame" [class.frame-mobile]="previewDevice === 'mobile'">
             <div class="preview-mock-screen">
               <!-- Live Preview Header Banner -->
@@ -1416,7 +1442,7 @@
             <i class="fas fa-layer-group text-primary"></i>
             <h3>Kho Mẫu Thiết Kế Hoạt Động VieJap (8 Mẫu Chuẩn)</h3>
           </div>
-          <button type="button" class="btn-close" (click)="showTemplateModal = false">
+          <button type="button" class="btn-close" (click)="showTemplateModal = false" aria-label="Đóng kho mẫu thiết kế">
             <i class="fas fa-times"></i>
           </button>
         </div>
@@ -1460,7 +1486,7 @@
             <i class="fas fa-shield-halved text-primary"></i>
             <h3>Kiểm Định Chất Lượng Bài Viết</h3>
           </div>
-          <button type="button" class="btn-close" (click)="showQualityDrawer = false">
+          <button type="button" class="btn-close" (click)="showQualityDrawer = false" aria-label="Đóng bảng kiểm định chất lượng">
             <i class="fas fa-times"></i>
           </button>
         </div>
@@ -1515,7 +1541,7 @@
             <i class="fas fa-copy text-primary"></i>
             <h3>Nhân Bản Hoạt Động</h3>
           </div>
-          <button type="button" class="btn-close" (click)="showDuplicateModal = false">
+          <button type="button" class="btn-close" (click)="showDuplicateModal = false" aria-label="Đóng hộp thoại nhân bản">
             <i class="fas fa-times"></i>
           </button>
         </div>
@@ -1554,7 +1580,7 @@
             <i [class]="approvalAction === 'approve' ? 'fas fa-check-circle text-green' : 'fas fa-ban text-red'"></i>
             <h3>{{ approvalAction === 'approve' ? 'Phê Duyệt Hoạt Động' : 'Từ Chối Phê Duyệt' }}</h3>
           </div>
-          <button type="button" class="btn-close" (click)="showApprovalModal = false">
+          <button type="button" class="btn-close" (click)="showApprovalModal = false" aria-label="Đóng hộp thoại phê duyệt">
             <i class="fas fa-times"></i>
           </button>
         </div>
