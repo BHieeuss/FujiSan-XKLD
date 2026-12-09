@@ -394,14 +394,40 @@
   }
 
   <!-- =================================================================== -->
-  <!-- 2. FULL-PAGE EVENT DESIGNER VIEW (Giao diện Trang riêng chuẩn hóa)  -->
+  <!-- 2. FULL-PAGE EVENT DATA FORM (Tập trung nhập & chỉnh sửa dữ liệu)  -->
   <!-- =================================================================== -->
+  <ng-template #fieldHelpBtn let-key="key">
+    <button
+      type="button"
+      class="field-help-btn"
+      [class.active]="isGuideOpen(key)"
+      [attr.aria-expanded]="isGuideOpen(key)"
+      [title]="'Xem hướng dẫn: ' + (fieldGuides[key].title || 'Mục này')"
+      [attr.aria-label]="'Hướng dẫn ' + (fieldGuides[key].title || 'mục này')"
+      (click)="$event.stopPropagation(); $event.preventDefault(); toggleFieldGuide(key)"
+    >
+      <span>!</span>
+    </button>
+  </ng-template>
+
+  <ng-template #fieldGuidePanel let-key="key">
+    @if (isGuideOpen(key) && fieldGuides[key]; as guide) {
+      <div class="field-guide-box" role="note">
+        <div class="guide-row"><strong>Ý nghĩa:</strong> {{ guide.purpose }}</div>
+        <div class="guide-row"><strong>Cách nhập:</strong> {{ guide.howToFill }}</div>
+        @if (guide.example) {
+          <div class="guide-example"><strong>Ví dụ mẫu:</strong> {{ guide.example }}</div>
+        }
+      </div>
+    }
+  </ng-template>
+
   @if (isEditorOpen) {
   <div class="designer-container">
     <!-- Designer Navigation Topbar -->
     <header class="designer-topbar">
       <div class="topbar-left">
-        <button type="button" class="btn btn-outline btn-sm" (click)="closeEditor()">
+        <button type="button" class="btn btn-outline btn-sm btn-back-list" (click)="closeEditor()">
           <i class="fas fa-arrow-left"></i>
           <span>Quay lại danh sách</span>
         </button>
@@ -415,32 +441,18 @@
         </div>
       </div>
 
-      <div class="topbar-center">
-        <div class="device-switch">
-          <button
-            type="button"
-            class="device-btn"
-            [class.active]="previewDevice === 'desktop'"
-            (click)="previewDevice = 'desktop'"
-            title="Xem giao diện trên máy tính"
-          >
-            <i class="fas fa-desktop"></i>
-            <span>Máy tính</span>
-          </button>
-          <button
-            type="button"
-            class="device-btn"
-            [class.active]="previewDevice === 'mobile'"
-            (click)="previewDevice = 'mobile'"
-            title="Xem giao diện trên điện thoại"
-          >
-            <i class="fas fa-mobile-screen"></i>
-            <span>Điện thoại</span>
-          </button>
-        </div>
-      </div>
-
       <div class="topbar-right">
+        <button
+          type="button"
+          class="btn btn-outline btn-sm btn-toggle-all-guides"
+          [class.active]="showAllGuides"
+          (click)="toggleAllGuides()"
+          title="Bật hoặc tắt nhanh tất cả ô hướng dẫn nhập liệu"
+        >
+          <span class="mini-help-dot">!</span>
+          <span>{{ showAllGuides ? 'Thu gọn hướng dẫn' : 'Mở toàn bộ hướng dẫn' }}</span>
+        </button>
+
         <button
           type="button"
           class="btn btn-outline btn-sm"
@@ -465,9 +477,8 @@
       </div>
     </header>
 
-    <!-- Designer Workspace: 2 Columns Side-by-Side -->
+    <!-- Designer Main Workspace (Full-width centered Data Entry Form) -->
     <div class="designer-body">
-      <!-- LEFT COLUMN: Editor Sub-tabs & Configuration Panel -->
       <div class="designer-editor-panel">
         <!-- Sub-Tabs Navigation -->
         <nav class="editor-tabs" aria-label="Các bước thiết lập sự kiện">
@@ -475,7 +486,7 @@
             type="button"
             class="editor-tab"
             [class.active]="activeTab === 'basic'"
-            (click)="activeTab = 'basic'"
+            (click)="goToTab('basic')"
           >
             <i class="fas fa-circle-info"></i>
             <span>1. Thông tin cơ bản</span>
@@ -485,7 +496,7 @@
             type="button"
             class="editor-tab"
             [class.active]="activeTab === 'formats'"
-            (click)="activeTab = 'formats'"
+            (click)="goToTab('formats')"
           >
             <i class="fas fa-cubes"></i>
             <span>2. Hình thức hiển thị ({{ formEvent.displayFormats.length }})</span>
@@ -495,7 +506,7 @@
             type="button"
             class="editor-tab"
             [class.active]="activeTab === 'cta'"
-            (click)="activeTab = 'cta'"
+            (click)="goToTab('cta')"
           >
             <i class="fas fa-hand-pointer"></i>
             <span>3. Nút hành động CTA</span>
@@ -505,64 +516,103 @@
             type="button"
             class="editor-tab"
             [class.active]="activeTab === 'schedule'"
-            (click)="activeTab = 'schedule'"
+            (click)="goToTab('schedule')"
           >
             <i class="fas fa-calendar-days"></i>
-            <span>4. Lịch & Phạm vi</span>
+            <span>4. Lịch &amp; Phạm vi</span>
           </button>
         </nav>
 
-        <!-- Editor Tab Content Scrollable Container -->
+        <!-- Guide Helper Banner -->
+        <div class="editor-guide-strip">
+          <div class="guide-strip-text">
+            <span class="mini-help-dot" aria-hidden="true">!</span>
+            <span>Nhấn vào biểu tượng <strong>!</strong> bên cạnh từng mục để xem giải thích chi tiết nội dung cần nhập và ví dụ mẫu.</span>
+          </div>
+          <button type="button" class="btn-link-guide" (click)="toggleAllGuides()">
+            {{ showAllGuides ? 'Ẩn bớt hướng dẫn' : 'Xem tất cả hướng dẫn' }}
+          </button>
+        </div>
+
+        <!-- Editor Tab Content Container -->
         <div class="editor-tab-content">
           <!-- STEP 1: THÔNG TIN CƠ BẢN -->
           @if (activeTab === 'basic') {
           <div class="wizard-panel">
             <div class="form-grid">
-              <!-- Tên sự kiện -->
+              <!-- Tên sự kiện nội bộ -->
               <div class="form-group col-12">
-                <label for="eventTitle" class="form-label required">Tên sự kiện nội bộ:</label>
+                <div class="field-label-row">
+                  <label for="eventTitle" class="form-label required">Tên sự kiện nội bộ:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'title' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'title' }"></ng-container>
                 <input id="eventTitle" type="text" [(ngModel)]="formEvent.title" class="form-control"
                   placeholder="Ví dụ: Hội thảo lộ trình Tokutei Ginou 2026" required />
-                <small class="form-hint">Tên định danh quản lý trong trang Admin.</small>
+                <small class="form-hint">Tên dùng quản lý &amp; tìm kiếm nội bộ trong trang Admin (khách không thấy).</small>
               </div>
 
               <!-- Danh mục sự kiện -->
               <div class="form-group col-6">
-                <label for="eventCategory" class="form-label required">Danh mục sự kiện:</label>
-                <select id="eventCategory" [(ngModel)]="formEvent.category" class="form-select">
+                <div class="field-label-row">
+                  <label for="eventCategory" class="form-label required">Danh mục sự kiện:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'category' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'category' }"></ng-container>
+                <select id="eventCategory" [(ngModel)]="formEvent.category" class="form-select" aria-label="Danh mục sự kiện">
                   @for (cat of categories; track cat.id) {
                   <option [value]="cat.id">{{ cat.name }}</option>
                   }
                 </select>
+                <small class="form-hint">Nhóm chủ đề để gắn nhãn phân loại hiển thị trên website.</small>
               </div>
 
               <!-- Tiêu đề hiển thị -->
               <div class="form-group col-6">
-                <label for="eventDisplayTitle" class="form-label">Tiêu đề hiển thị (Khách xem):</label>
+                <div class="field-label-row">
+                  <label for="eventDisplayTitle" class="form-label">Tiêu đề hiển thị (Khách xem):</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'displayTitle' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'displayTitle' }"></ng-container>
                 <input id="eventDisplayTitle" type="text" [(ngModel)]="formEvent.displayTitle" class="form-control"
-                  placeholder="Tiêu đề bắt mắt hiển thị trên popup hoặc banner" />
+                  placeholder="Ví dụ: Tuyển gấp đơn Tokutei Thực phẩm - Lương cao" />
+                <small class="form-hint">Nên ngắn gọn khoảng 40–60 ký tự để hiển thị đẹp trên Popup &amp; Banner.</small>
               </div>
 
               <!-- Mô tả ngắn -->
               <div class="form-group col-12">
-                <label for="eventSummary" class="form-label">Mô tả ngắn gọn:</label>
+                <div class="field-label-row">
+                  <label for="eventSummary" class="form-label">Mô tả ngắn gọn:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'summary' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'summary' }"></ng-container>
                 <textarea id="eventSummary" [(ngModel)]="formEvent.summary" class="form-control" rows="2"
-                  placeholder="Tóm tắt ngắn gọn nội dung sự kiện (hiển thị trên thẻ hoặc popup nhỏ)"></textarea>
+                  placeholder="Tóm tắt ngắn gọn ưu đãi, mốc thời gian (nên dưới 160 ký tự)..."></textarea>
+                <small class="form-hint">Hiện dưới tiêu đề ở Popup nhỏ, Thanh thông báo đầu trang và Thẻ danh sách.</small>
               </div>
 
               <!-- Nội dung chi tiết -->
               <div class="form-group col-12">
-                <label for="eventContent" class="form-label">Nội dung chi tiết:</label>
+                <div class="field-label-row">
+                  <label for="eventContent" class="form-label">Nội dung chi tiết:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'content' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'content' }"></ng-container>
                 <textarea id="eventContent" [(ngModel)]="formEvent.content" class="form-control" rows="4"
-                  placeholder="Nội dung giới thiệu chi tiết về chương trình, quyền lợi, lịch trình..."></textarea>
+                  placeholder="Ghi rõ điều kiện tham gia, quyền lợi, thời gian, địa điểm tổ chức..."></textarea>
+                <small class="form-hint">Hiển thị đầy đủ khi khách mở Popup giữa màn hình hoặc trang chi tiết sự kiện.</small>
               </div>
 
               <!-- Ảnh đại diện -->
               <div class="form-group col-6">
-                <label class="form-label">Ảnh đại diện / Ảnh Popup:</label>
+                <div class="field-label-row">
+                  <label class="form-label">Ảnh đại diện / Ảnh Popup:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'coverImage' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'coverImage' }"></ng-container>
                 <div class="image-upload-box">
                   <div class="preview-img-wrap">
-                    <img [src]="getCoverImageUrl(formEvent.coverImage)" (error)="onImageError($event)" alt="Xem trước ảnh" />
+                    <img [src]="getCoverImageUrl(formEvent.coverImage)" (error)="onImageError($event)" alt="Xem trước ảnh đại diện sự kiện" />
                   </div>
                   <div class="upload-controls">
                     <input #coverUploadInput type="file" id="coverUpload" accept="image/*"
@@ -572,18 +622,23 @@
                       <i class="fas fa-upload"></i> {{ uploadingImage ? 'Đang tải...' : 'Tải ảnh lên' }}
                     </button>
                     <input type="text" [(ngModel)]="formEvent.coverImage" class="form-control form-control-sm mt-2"
-                      placeholder="Hoặc dán URL hình ảnh..." />
+                      placeholder="Hoặc dán đường dẫn URL hình ảnh..." aria-label="Đường dẫn ảnh đại diện" />
                   </div>
                 </div>
+                <small class="form-hint">Khuyến nghị tỷ lệ 16:9 hoặc 4:3, ảnh rõ nét và ít chữ nhỏ.</small>
               </div>
 
               <!-- Ảnh Banner -->
               <div class="form-group col-6">
-                <label class="form-label">Ảnh Banner ngang (cho Trang chủ):</label>
+                <div class="field-label-row">
+                  <label class="form-label">Ảnh Banner ngang (cho Trang chủ):</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'bannerImage' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'bannerImage' }"></ng-container>
                 <div class="image-upload-box">
                   <div class="preview-img-wrap banner-ratio">
                     <img [src]="getCoverImageUrl(formEvent.bannerImage || formEvent.coverImage)" (error)="onImageError($event)"
-                      alt="Xem trước banner" />
+                      alt="Xem trước ảnh banner ngang" />
                   </div>
                   <div class="upload-controls">
                     <input #bannerUploadInput type="file" id="bannerUpload" accept="image/*"
@@ -593,21 +648,34 @@
                       <i class="fas fa-upload"></i> {{ uploadingImage ? 'Đang tải...' : 'Tải banner lên' }}
                     </button>
                     <input type="text" [(ngModel)]="formEvent.bannerImage" class="form-control form-control-sm mt-2"
-                      placeholder="Hoặc dán URL banner..." />
+                      placeholder="Hoặc dán URL banner (bỏ trống sẽ dùng Ảnh đại diện)..." aria-label="Đường dẫn ảnh banner" />
                   </div>
                 </div>
+                <small class="form-hint">Dùng riêng cho vị trí Banner trang chủ nếu muốn ảnh khổ rộng khác.</small>
               </div>
 
               <!-- Tích hợp Góc hoạt động -->
               <div class="form-group col-12">
                 <div class="checkbox-card">
-                  <label class="checkbox-label">
-                    <input type="checkbox" [(ngModel)]="formEvent.linkToActivity" />
-                    <span><strong>Tích hợp với Góc hoạt động:</strong> Cho phép sự kiện liên kết trực tiếp với bài viết
-                      tương ứng tại Góc hoạt động.</span>
-                  </label>
+                  <div class="checkbox-card-head">
+                    <label class="checkbox-label">
+                      <input type="checkbox" [(ngModel)]="formEvent.linkToActivity" />
+                      <span><strong>Tích hợp với Góc hoạt động:</strong> Cho phép sự kiện liên kết trực tiếp với bài viết
+                        tương ứng tại mục Góc hoạt động.</span>
+                    </label>
+                    <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'linkToActivity' }"></ng-container>
+                  </div>
+                  <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'linkToActivity' }"></ng-container>
                 </div>
               </div>
+            </div>
+
+            <div class="editor-step-footer">
+              <div></div>
+              <button type="button" class="btn btn-primary btn-sm" (click)="goToTab('formats')">
+                <span>Tiếp tục: 2. Hình thức hiển thị</span>
+                <i class="fas fa-arrow-right"></i>
+              </button>
             </div>
           </div>
           }
@@ -615,9 +683,13 @@
           <!-- STEP 2: HÌNH THỨC HIỂN THỊ -->
           @if (activeTab === 'formats') {
           <div class="wizard-panel">
-            <p class="panel-intro">
-              Chọn một hoặc nhiều hình thức hiển thị cho sự kiện. Mỗi hình thức có cấu hình giao diện riêng:
-            </p>
+            <div class="section-intro-row">
+              <p class="panel-intro">
+                Chọn <strong>ít nhất 1 vị trí xuất hiện</strong> cho sự kiện trên website (có thể bật nhiều hình thức cùng lúc):
+              </p>
+              <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'formats_overview' }"></ng-container>
+            </div>
+            <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'formats_overview' }"></ng-container>
 
             <div class="formats-selector-grid">
               <!-- 1. Popup giữa màn hình -->
@@ -628,27 +700,30 @@
                       (change)="toggleFormat('popup_center')" />
                     <strong>1. Popup giữa màn hình</strong>
                   </label>
-                  <span class="format-tag">Nổi bật</span>
+                  <div class="format-header-right">
+                    <span class="format-tag">Nổi bật</span>
+                    <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'format_popup_center' }"></ng-container>
+                  </div>
                 </div>
-                <p class="format-desc">Hộp thoại bật lên giữa màn hình khi khách truy cập trang. Tự động điều chỉnh kích
-                  thước trên điện thoại.</p>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'format_popup_center' }"></ng-container>
+                <p class="format-desc">Hộp thoại bật lên giữa màn hình ngay khi khách truy cập trang. Tự co giãn chuẩn trên điện thoại.</p>
 
                 @if (isFormatSelected('popup_center')) {
                 <div class="format-subconfig">
-                  <label class="sub-label">Bố cục Popup:</label>
-                  <select [(ngModel)]="formEvent.displayConfig.popupCenter.layout" class="form-select form-select-sm">
+                  <label class="sub-label" for="popupCenterLayout">Bố cục Popup:</label>
+                  <select id="popupCenterLayout" [(ngModel)]="formEvent.displayConfig.popupCenter.layout" class="form-select form-select-sm" aria-label="Bố cục Popup giữa màn hình">
                     <option value="banner_top">Banner ở trên - Nội dung ở dưới (Chuẩn phổ biến)</option>
                     <option value="horizontal">Ảnh bên trái - Nội dung bên phải (Ngang PC)</option>
                     <option value="vertical">Dạng thẻ dọc (Hình ảnh nổi bật)</option>
                   </select>
 
-                  <div class="row g-2 mt-2">
-                    <div class="col-7">
-                      <label class="sub-label">Tự đóng sau (giây, 0 = không đóng):</label>
-                      <input type="number" min="0" max="60" [(ngModel)]="formEvent.displayConfig.popupCenter.autoCloseSeconds" class="form-control form-control-sm" placeholder="0" />
+                  <div class="subconfig-split-row">
+                    <div class="subconfig-col">
+                      <label class="sub-label" for="popupAutoClose">Tự đóng sau (giây, 0 = không đóng):</label>
+                      <input id="popupAutoClose" type="number" min="0" max="60" [(ngModel)]="formEvent.displayConfig.popupCenter.autoCloseSeconds" class="form-control form-control-sm" placeholder="0" />
                     </div>
-                    <div class="col-5 d-flex align-items-end">
-                      <label class="checkbox-inline mb-2">
+                    <div class="subconfig-col check-end">
+                      <label class="checkbox-inline">
                         <input type="checkbox" [(ngModel)]="formEvent.displayConfig.popupCenter.backdropClickClose" />
                         <span>Bấm ra ngoài để đóng</span>
                       </label>
@@ -666,22 +741,25 @@
                       (change)="toggleFormat('popup_corner')" />
                     <strong>2. Popup góc màn hình</strong>
                   </label>
-                  <span class="format-tag">Tinh tế</span>
+                  <div class="format-header-right">
+                    <span class="format-tag">Tinh tế</span>
+                    <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'format_popup_corner' }"></ng-container>
+                  </div>
                 </div>
-                <p class="format-desc">Thẻ thông báo nhỏ nổi ở góc dưới màn hình, không chiếm dụng không gian đọc của
-                  khách.</p>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'format_popup_corner' }"></ng-container>
+                <p class="format-desc">Thẻ thông báo nhỏ nổi ở góc dưới màn hình, không che nội dung khách đang đọc.</p>
 
                 @if (isFormatSelected('popup_corner')) {
                 <div class="format-subconfig">
-                  <label class="sub-label">Vị trí hiển thị:</label>
-                  <select [(ngModel)]="formEvent.displayConfig.popupCorner.position" class="form-select form-select-sm">
+                  <label class="sub-label" for="popupCornerPosition">Vị trí hiển thị:</label>
+                  <select id="popupCornerPosition" [(ngModel)]="formEvent.displayConfig.popupCorner.position" class="form-select form-select-sm" aria-label="Vị trí Popup góc màn hình">
                     <option value="bottom_right">Góc dưới bên phải</option>
                     <option value="bottom_left">Góc dưới bên trái</option>
                   </select>
 
                   <label class="checkbox-inline mt-2">
                     <input type="checkbox" [(ngModel)]="formEvent.displayConfig.popupCorner.autoMinimize" />
-                    <span>Tự động thu nhỏ thành nút chuông thông báo sau 5 giây</span>
+                    <span>Tự thu nhỏ thành nút chuông sau 5 giây</span>
                   </label>
                 </div>
                 }
@@ -694,24 +772,28 @@
                     <input type="checkbox" [checked]="isFormatSelected('top_bar')" (change)="toggleFormat('top_bar')" />
                     <strong>3. Thanh thông báo đầu trang</strong>
                   </label>
-                  <span class="format-tag">Toàn trang</span>
+                  <div class="format-header-right">
+                    <span class="format-tag">Toàn trang</span>
+                    <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'format_top_bar' }"></ng-container>
+                  </div>
                 </div>
-                <p class="format-desc">Dải băng thông báo cố định ở đỉnh website, thu hút sự chú ý ngay lập tức.</p>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'format_top_bar' }"></ng-container>
+                <p class="format-desc">Dải băng thông báo cố định ở đỉnh website, thu hút sự chú ý ngay khi vào trang.</p>
 
                 @if (isFormatSelected('top_bar')) {
                 <div class="format-subconfig">
                   <div class="color-pickers-row">
                     <div>
-                      <label class="sub-label">Màu nền:</label>
-                      <input type="color" [(ngModel)]="formEvent.displayConfig.topBar.bgColor" />
+                      <label class="sub-label" for="topBarBgColor">Màu nền:</label>
+                      <input id="topBarBgColor" type="color" [(ngModel)]="formEvent.displayConfig.topBar.bgColor" />
                     </div>
                     <div>
-                      <label class="sub-label">Màu chữ:</label>
-                      <input type="color" [(ngModel)]="formEvent.displayConfig.topBar.textColor" />
+                      <label class="sub-label" for="topBarTextColor">Màu chữ:</label>
+                      <input id="topBarTextColor" type="color" [(ngModel)]="formEvent.displayConfig.topBar.textColor" />
                     </div>
-                    <label class="checkbox-inline mt-3">
+                    <label class="checkbox-inline">
                       <input type="checkbox" [(ngModel)]="formEvent.displayConfig.topBar.isClosable" />
-                      <span>Cho phép khách đóng thanh</span>
+                      <span>Cho phép khách tắt thanh</span>
                     </label>
                   </div>
                 </div>
@@ -726,23 +808,26 @@
                       (change)="toggleFormat('index_banner')" />
                     <strong>4. Banner trên trang chủ</strong>
                   </label>
-                  <span class="format-tag">Trang chủ</span>
+                  <div class="format-header-right">
+                    <span class="format-tag">Trang chủ</span>
+                    <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'format_index_banner' }"></ng-container>
+                  </div>
                 </div>
-                <p class="format-desc">Hiển thị một khối banner ấn tượng trực tiếp trên Index mà không làm phá vỡ layout
-                  hiện có.</p>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'format_index_banner' }"></ng-container>
+                <p class="format-desc">Hiển thị khối banner trực tiếp trong Trang chủ mà không làm phá vỡ bố cục trang.</p>
 
                 @if (isFormatSelected('index_banner')) {
                 <div class="format-subconfig">
-                  <label class="sub-label">Vị trí chèn trên Trang chủ:</label>
-                  <select [(ngModel)]="formEvent.displayConfig.indexBanner.position" class="form-select form-select-sm">
+                  <label class="sub-label" for="indexBannerPos">Vị trí chèn trên Trang chủ:</label>
+                  <select id="indexBannerPos" [(ngModel)]="formEvent.displayConfig.indexBanner.position" class="form-select form-select-sm" aria-label="Vị trí Banner trang chủ">
                     <option value="below_hero">Ngay dưới Hero Section (Đầu trang chủ)</option>
                     <option value="below_orders">Ngay dưới Danh sách đơn hàng</option>
                     <option value="in_activities">Bên trong Góc hoạt động</option>
                     <option value="bottom">Cuối trang chủ</option>
                   </select>
 
-                  <label class="sub-label mt-2">Phong cách thiết kế Banner:</label>
-                  <select [(ngModel)]="formEvent.displayConfig.indexBanner.style" class="form-select form-select-sm">
+                  <label class="sub-label mt-2" for="indexBannerStyle">Phong cách thiết kế Banner:</label>
+                  <select id="indexBannerStyle" [(ngModel)]="formEvent.displayConfig.indexBanner.style" class="form-select form-select-sm" aria-label="Phong cách Banner trang chủ">
                     <option value="highlight">1. Nổi bật Gradient Vàng / Cam (Highlight)</option>
                     <option value="navy">2. Xanh Navy chuyên nghiệp (Navy)</option>
                     <option value="card">3. Thẻ bo góc thanh lịch (Card)</option>
@@ -759,10 +844,13 @@
                       (change)="toggleFormat('floating_button')" />
                     <strong>5. Nút sự kiện nổi (FAB)</strong>
                   </label>
-                  <span class="format-tag">Tiện ích</span>
+                  <div class="format-header-right">
+                    <span class="format-tag">Tiện ích</span>
+                    <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'format_floating_button' }"></ng-container>
+                  </div>
                 </div>
-                <p class="format-desc">Nút huy hiệu nổi bật ở góc màn hình hiển thị số lượng sự kiện, khi nhấn mở danh
-                  sách sự kiện đang diễn ra.</p>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'format_floating_button' }"></ng-container>
+                <p class="format-desc">Huy hiệu nổi góc màn hình hiện số sự kiện, bấm vào để mở danh sách chương trình đang mở.</p>
               </div>
 
               <!-- 6. Danh sách sự kiện -->
@@ -772,10 +860,25 @@
                     <input type="checkbox" [checked]="isFormatSelected('list')" (change)="toggleFormat('list')" />
                     <strong>6. Hiển thị trong Danh sách sự kiện</strong>
                   </label>
-                  <span class="format-tag">Lưu trữ</span>
+                  <div class="format-header-right">
+                    <span class="format-tag">Lưu trữ</span>
+                    <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'format_list' }"></ng-container>
+                  </div>
                 </div>
-                <p class="format-desc">Xuất hiện trong ngăn kéo sự kiện và trang tổng hợp sự kiện của VieJap.</p>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'format_list' }"></ng-container>
+                <p class="format-desc">Xuất hiện trong ngăn kéo sự kiện và trang tổng hợp sự kiện công khai của VieJap.</p>
               </div>
+            </div>
+
+            <div class="editor-step-footer">
+              <button type="button" class="btn btn-outline btn-sm" (click)="goToTab('basic')">
+                <i class="fas fa-arrow-left"></i>
+                <span>Quay lại: Thông tin cơ bản</span>
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="goToTab('cta')">
+                <span>Tiếp tục: 3. Nút hành động CTA</span>
+                <i class="fas fa-arrow-right"></i>
+              </button>
             </div>
           </div>
           }
@@ -784,17 +887,25 @@
           @if (activeTab === 'cta') {
           <div class="wizard-panel">
             <div class="cta-activation-box">
-              <label class="checkbox-inline">
-                <input type="checkbox" [(ngModel)]="formEvent.cta.enabled" />
-                <strong>Bật nút hành động (Call to Action) cho sự kiện</strong>
-              </label>
+              <div class="checkbox-card-head">
+                <label class="checkbox-inline">
+                  <input type="checkbox" [(ngModel)]="formEvent.cta.enabled" />
+                  <strong>Bật nút hành động (Call to Action) cho sự kiện</strong>
+                </label>
+                <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'cta_enabled' }"></ng-container>
+              </div>
+              <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'cta_enabled' }"></ng-container>
             </div>
 
             @if (formEvent.cta.enabled) {
             <div class="form-grid mt-4">
               <div class="form-group col-6">
-                <label class="form-label">Mục đích hành động:</label>
-                <select [(ngModel)]="formEvent.cta.actionType" class="form-select">
+                <div class="field-label-row">
+                  <label for="ctaActionType" class="form-label">Mục đích hành động:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'cta_actionType' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'cta_actionType' }"></ng-container>
+                <select id="ctaActionType" [(ngModel)]="formEvent.cta.actionType" class="form-select" aria-label="Mục đích hành động">
                   <option value="register">Đăng ký tham gia</option>
                   <option value="view_detail">Xem chi tiết</option>
                   <option value="learn_more">Tìm hiểu thêm</option>
@@ -802,31 +913,56 @@
                   <option value="view_orders">Xem danh sách đơn hàng</option>
                   <option value="custom">Tùy chỉnh riêng</option>
                 </select>
+                <small class="form-hint">Phân loại hành động chính để thống kê hiệu quả nút bấm.</small>
               </div>
 
               <div class="form-group col-6">
-                <label class="form-label required">Nhãn hiển thị trên nút:</label>
-                <input type="text" [(ngModel)]="formEvent.cta.label" class="form-control"
+                <div class="field-label-row">
+                  <label for="ctaLabel" class="form-label required">Nhãn hiển thị trên nút:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'cta_label' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'cta_label' }"></ng-container>
+                <input id="ctaLabel" type="text" [(ngModel)]="formEvent.cta.label" class="form-control"
                   placeholder="Ví dụ: Đăng ký nhận vé mời" />
+                <small class="form-hint">Nên viết 2–5 từ ngắn gọn, rõ hành động (VD: Đăng ký ngay).</small>
               </div>
 
               <div class="form-group col-8">
-                <label class="form-label required">Đường dẫn đích (URL / Anchor):</label>
-                <input type="text" [(ngModel)]="formEvent.cta.url" class="form-control"
-                  placeholder="Ví dụ: /#lien-he hoặc /don-hang hoặc liên kết Zalo" />
-                <small class="form-hint">Hỗ trợ đường dẫn nội bộ (/don-hang) hoặc đường dẫn ngoài
-                  (https://zalo.me/...).</small>
+                <div class="field-label-row">
+                  <label for="ctaUrl" class="form-label required">Đường dẫn đích (URL / Anchor):</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'cta_url' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'cta_url' }"></ng-container>
+                <input id="ctaUrl" type="text" [(ngModel)]="formEvent.cta.url" class="form-control"
+                  placeholder="Ví dụ: /#lien-he, /don-hang hoặc https://zalo.me/..." />
+                <small class="form-hint">Hỗ trợ đường dẫn nội bộ (/don-hang, /#lien-he) hoặc đường dẫn ngoài (https://zalo.me/...).</small>
               </div>
 
               <div class="form-group col-4">
-                <label class="form-label">Cách mở trang:</label>
-                <select [(ngModel)]="formEvent.cta.target" class="form-select">
+                <div class="field-label-row">
+                  <label for="ctaTarget" class="form-label">Cách mở trang:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'cta_target' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'cta_target' }"></ng-container>
+                <select id="ctaTarget" [(ngModel)]="formEvent.cta.target" class="form-select" aria-label="Cách mở trang đích">
                   <option value="_self">Mở trong tab hiện tại</option>
                   <option value="_blank">Mở trong tab mới</option>
                 </select>
+                <small class="form-hint">Dùng "Tab mới" khi trỏ ra Zalo/Facebook ngoài.</small>
               </div>
             </div>
             }
+
+            <div class="editor-step-footer">
+              <button type="button" class="btn btn-outline btn-sm" (click)="goToTab('formats')">
+                <i class="fas fa-arrow-left"></i>
+                <span>Quay lại: Hình thức hiển thị</span>
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="goToTab('schedule')">
+                <span>Tiếp tục: 4. Lịch &amp; Phạm vi</span>
+                <i class="fas fa-arrow-right"></i>
+              </button>
+            </div>
           </div>
           }
 
@@ -836,43 +972,65 @@
             <div class="form-grid">
               <!-- Ngày bắt đầu -->
               <div class="form-group col-6">
-                <label class="form-label required">Ngày giờ bắt đầu hiển thị:</label>
-                <input type="datetime-local" [(ngModel)]="formEvent.schedule.startDate" class="form-control" />
-                <small class="form-hint">Sự kiện sẽ tự động xuất hiện khi đến thời gian này.</small>
+                <div class="field-label-row">
+                  <label for="eventStartDate" class="form-label required">Ngày giờ bắt đầu hiển thị:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'schedule_start' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'schedule_start' }"></ng-container>
+                <input id="eventStartDate" type="datetime-local" [(ngModel)]="formEvent.schedule.startDate" class="form-control" />
+                <small class="form-hint">Sự kiện tự động xuất hiện trên website khi đến thời điểm này.</small>
               </div>
 
               <!-- Ngày kết thúc -->
               <div class="form-group col-6">
-                <label class="form-label">Ngày giờ kết thúc hiển thị:</label>
-                <input type="datetime-local" [(ngModel)]="formEvent.schedule.endDate" class="form-control" />
-                <small class="form-hint">Tự động kết thúc và ẩn khỏi website khi quá hạn.</small>
+                <div class="field-label-row">
+                  <label for="eventEndDate" class="form-label">Ngày giờ kết thúc hiển thị:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'schedule_end' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'schedule_end' }"></ng-container>
+                <input id="eventEndDate" type="datetime-local" [(ngModel)]="formEvent.schedule.endDate" class="form-control" />
+                <small class="form-hint">Tự động kết thúc và ẩn khỏi website khi quá thời gian này.</small>
               </div>
 
               <!-- Mức độ ưu tiên -->
               <div class="form-group col-6">
-                <label class="form-label">Mức độ ưu tiên:</label>
-                <select [(ngModel)]="formEvent.delivery.priorityLevel" class="form-select">
+                <div class="field-label-row">
+                  <label for="eventPriorityLevel" class="form-label">Mức độ ưu tiên:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'delivery_priority' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'delivery_priority' }"></ng-container>
+                <select id="eventPriorityLevel" [(ngModel)]="formEvent.delivery.priorityLevel" class="form-select" aria-label="Mức độ ưu tiên">
                   <option value="high">Quan trọng (Ưu tiên hiển thị hàng đầu)</option>
                   <option value="normal">Bình thường (Chương trình, hội thảo)</option>
                   <option value="low">Thông tin (Tin tức hoạt động)</option>
                 </select>
+                <small class="form-hint">Xác định sự kiện nào được hiện trước nếu nhiều sự kiện chạy song song.</small>
               </div>
 
               <!-- Tần suất hiển thị -->
               <div class="form-group col-6">
-                <label class="form-label">Tần suất hiển thị Popup:</label>
-                <select [(ngModel)]="formEvent.delivery.frequency" class="form-select">
+                <div class="field-label-row">
+                  <label for="eventFrequency" class="form-label">Tần suất hiển thị Popup:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'delivery_frequency' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'delivery_frequency' }"></ng-container>
+                <select id="eventFrequency" [(ngModel)]="formEvent.delivery.frequency" class="form-select" aria-label="Tần suất hiển thị Popup">
                   <option value="per_session">Mỗi phiên truy cập một lần (Khuyên dùng)</option>
                   <option value="per_day">Mỗi ngày một lần</option>
                   <option value="per_week">Mỗi tuần một lần</option>
                   <option value="once_ever">Chỉ một lần duy nhất cho đến khi kết thúc</option>
                   <option value="always">Luôn hiển thị (Chỉ dùng cho thông báo khẩn)</option>
                 </select>
+                <small class="form-hint">Tránh làm phiền người xem bằng cách giới hạn số lần bật Popup.</small>
               </div>
 
               <!-- Phạm vi trang hiển thị -->
               <div class="form-group col-12">
-                <label class="form-label">Phạm vi trang hiển thị:</label>
+                <div class="field-label-row">
+                  <label class="form-label">Phạm vi trang hiển thị:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'targeting_pages' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'targeting_pages' }"></ng-container>
                 <div class="page-targeting-options">
                   <button type="button" class="page-target-pill" [class.active]="isPageTargetSelected('all')"
                     (click)="togglePageTarget('all')">
@@ -894,391 +1052,45 @@
                     <i class="fas fa-newspaper"></i> Chỉ Góc hoạt động
                   </button>
                 </div>
+                <small class="form-hint">Bấm chọn 1 hoặc nhiều trang cụ thể, hoặc chọn "Toàn bộ website".</small>
               </div>
 
               <!-- Đối tượng khách -->
               <div class="form-group col-12">
-                <label class="form-label">Đối tượng hiển thị:</label>
-                <select [(ngModel)]="formEvent.targeting.userAudience" class="form-select">
+                <div class="field-label-row">
+                  <label for="eventAudience" class="form-label">Đối tượng hiển thị:</label>
+                  <ng-container *ngTemplateOutlet="fieldHelpBtn; context: { key: 'targeting_audience' }"></ng-container>
+                </div>
+                <ng-container *ngTemplateOutlet="fieldGuidePanel; context: { key: 'targeting_audience' }"></ng-container>
+                <select id="eventAudience" [(ngModel)]="formEvent.targeting.userAudience" class="form-select" aria-label="Đối tượng hiển thị">
                   <option value="all">Tất cả khách truy cập (Khuyên dùng)</option>
                   <option value="guest_only">Chỉ khách chưa đăng nhập tài khoản</option>
                   <option value="logged_in_only">Chỉ người dùng đã đăng nhập</option>
                 </select>
+                <small class="form-hint">Thông báo tuyển dụng &amp; hội thảo công khai nên chọn "Tất cả khách truy cập".</small>
+              </div>
+            </div>
+
+            <div class="editor-step-footer">
+              <button type="button" class="btn btn-outline btn-sm" (click)="goToTab('cta')">
+                <i class="fas fa-arrow-left"></i>
+                <span>Quay lại: Nút hành động CTA</span>
+              </button>
+              <div class="footer-save-actions">
+                <button type="button" class="btn btn-outline btn-sm" [disabled]="isSubmitting" (click)="saveEvent('draft')">
+                  <i class="fas fa-file-pen"></i>
+                  <span>Lưu bản nháp</span>
+                </button>
+                @if (auth.hasPermission('events.publish') || auth.hasPermission('events.create') || auth.hasPermission('events.update')) {
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="isSubmitting" (click)="saveEvent('published')">
+                  <i [class]="isSubmitting ? 'fas fa-spinner fa-spin' : 'fas fa-paper-plane'"></i>
+                  <span>{{ editingId ? 'Cập nhật & Xuất bản' : 'Xuất bản ngay' }}</span>
+                </button>
+                }
               </div>
             </div>
           </div>
           }
-        </div>
-      </div>
-
-      <!-- RIGHT COLUMN: Live Interactive Preview Panel -->
-      <div class="designer-preview-panel">
-        <!-- Preview Panel Header -->
-        <div class="preview-panel-header">
-          <div class="preview-title-wrap">
-            <span class="preview-label">
-              <i class="fas fa-eye text-primary"></i>
-              Mô phỏng hiển thị trực tiếp
-            </span>
-            <small class="preview-sub">Thay đổi thông tin bên trái sẽ phản hồi ngay lập tức</small>
-          </div>
-
-          <div class="preview-format-select">
-            <label for="previewFormatSelect" class="format-select-label">Định dạng xem:</label>
-            <select id="previewFormatSelect" [(ngModel)]="previewFormat" class="form-select form-select-sm fmt-select">
-              <option value="popup_center">1. Popup giữa màn hình</option>
-              <option value="popup_corner">2. Popup góc màn hình</option>
-              <option value="top_bar">3. Thanh thông báo đầu trang</option>
-              <option value="index_banner">4. Banner trên trang chủ</option>
-              <option value="floating_button">5. Nút sự kiện nổi (FAB)</option>
-              <option value="list">6. Ngăn kéo danh sách sự kiện</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Active Formats Quick-Switch Bar -->
-        <div class="active-formats-bar">
-          <span class="bar-title">Đang kích hoạt:</span>
-          <div class="bar-pills">
-            @for (fmt of formEvent.displayFormats; track fmt) {
-              <button
-                type="button"
-                class="fmt-pill"
-                [class.active]="previewFormat === fmt"
-                (click)="previewFormat = fmt"
-              >
-                <i [class]="fmt === 'popup_center' ? 'fas fa-window-restore' :
-                            fmt === 'popup_corner' ? 'fas fa-envelope-open-text' :
-                            fmt === 'top_bar' ? 'fas fa-heading' :
-                            fmt === 'index_banner' ? 'fas fa-image' :
-                            fmt === 'list' ? 'fas fa-list' : 'fas fa-circle-dot'"></i>
-                {{ getFormatLabel(fmt) }}
-              </button>
-            }
-          </div>
-        </div>
-
-        <!-- Realistic Website Liveview Mockup Stage -->
-        <div class="preview-stage-wrap">
-          <div class="simulated-browser-frame" [class.frame-mobile]="previewDevice === 'mobile'">
-            <!-- Browser Chrome Header Bar -->
-            <div class="browser-chrome-bar">
-              <div class="browser-window-dots">
-                <span class="dot dot-red"></span>
-                <span class="dot dot-yellow"></span>
-                <span class="dot dot-green"></span>
-              </div>
-              <div class="browser-address-bar">
-                <i class="fas fa-lock text-success"></i>
-                <span class="address-url">https://viejap.vn</span>
-                <i class="fas fa-rotate-right refresh-icon"></i>
-              </div>
-              <div class="browser-device-tag">
-                <i [class]="previewDevice === 'mobile' ? 'fas fa-mobile-screen' : 'fas fa-desktop'"></i>
-                <span>{{ previewDevice === 'mobile' ? 'Mobile (390px)' : 'Website Desktop' }}</span>
-              </div>
-            </div>
-
-            <!-- Simulated VieJap Website Canvas -->
-            <div class="simulated-website-canvas" [class.canvas-mobile]="previewDevice === 'mobile'">
-
-              <!-- 1. TOP ANNOUNCEMENT BAR (If active or selected) -->
-              @if (previewFormat === 'top_bar' || isFormatSelected('top_bar')) {
-                <div class="sim-top-announcement-bar"
-                  [style.backgroundColor]="formEvent.displayConfig.topBar.bgColor || '#0f2b48'"
-                  [style.color]="formEvent.displayConfig.topBar.textColor || '#ffffff'">
-                  <div class="sim-bar-inner">
-                    <div class="sim-bar-msg">
-                      <i [class]="formEvent.displayConfig.topBar.icon || 'fas fa-bullhorn'"></i>
-                      <strong>{{ formEvent.displayTitle || formEvent.title }}</strong>
-                      @if (formEvent.summary) {
-                        <span class="sim-bar-summary">— {{ formEvent.summary }}</span>
-                      }
-                    </div>
-                    <div class="sim-bar-actions">
-                      @if (formEvent.cta.enabled) {
-                        <span class="sim-bar-cta">
-                          {{ formEvent.cta.label }} <i class="fas fa-arrow-right"></i>
-                        </span>
-                      }
-                      @if (formEvent.displayConfig.topBar.isClosable) {
-                        <button type="button" class="sim-bar-close"><i class="fas fa-xmark"></i></button>
-                      }
-                    </div>
-                  </div>
-                </div>
-              }
-
-              <!-- 2. SIMULATED VIEJAP SITE HEADER -->
-              <header class="sim-site-header">
-                <div class="sim-header-microbar">
-                  <div class="sim-microbar-left">
-                    <i class="fas fa-shield-halved text-warning"></i>
-                    <span>Thông tin chương trình rõ ràng, tư vấn trực tiếp</span>
-                  </div>
-                  <div class="sim-microbar-right">
-                    <span><i class="fas fa-phone"></i> 0966966284</span>
-                    <span><i class="fab fa-facebook-messenger"></i> Tư vấn Zalo</span>
-                  </div>
-                </div>
-
-                <nav class="sim-navbar">
-                  <div class="sim-logo-wrap">
-                    <img src="assets/images/logo.png" alt="VieJap" class="sim-logo-img" />
-                    <div class="sim-brand-text">
-                      <span class="sim-brand-name">VieJap</span>
-                      <small class="sim-brand-slogan">Cầu nối việc làm Nhật Bản</small>
-                    </div>
-                  </div>
-
-                  @if (previewDevice === 'desktop') {
-                    <ul class="sim-nav-links">
-                      <li class="active">Trang chủ</li>
-                      <li>Đơn hàng XKLĐ</li>
-                      <li>Học tiếng Nhật</li>
-                      <li>Góc hoạt động</li>
-                      <li>Giới thiệu</li>
-                    </ul>
-                    <div class="sim-nav-btn">
-                      <span>Tư vấn ngay</span>
-                    </div>
-                  } @else {
-                    <div class="sim-nav-hamburger">
-                      <i class="fas fa-bars"></i>
-                    </div>
-                  }
-                </nav>
-              </header>
-
-              <!-- 3. SIMULATED WEBSITE BODY (Hero & Content) -->
-              <div class="sim-website-body">
-                <!-- Simulated Hero Banner -->
-                <div class="sim-hero-section">
-                  <div class="sim-hero-decor-circle"></div>
-                  <div class="sim-hero-content">
-                    <span class="sim-hero-pill">
-                      <i class="fas fa-certificate"></i> Giấy phép Bộ LĐ-TB&XH
-                    </span>
-                    <h1 class="sim-hero-title">
-                      Một lựa chọn tốt — Đầu tư cho tương lai
-                    </h1>
-                    <p class="sim-hero-desc">
-                      Cầu nối việc làm và đào tạo Nhật Bản uy tín với hơn 50 đơn hàng Tokutei lương cao.
-                    </p>
-                    <div class="sim-hero-stats-row">
-                      <div class="sim-stat-box"><strong>50+</strong> Đơn hàng</div>
-                      <div class="sim-stat-box"><strong>100%</strong> Bay đúng hạn</div>
-                      <div class="sim-stat-box"><strong>20-35 Man</strong> Thu nhập</div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- 4. IF INDEX BANNER PREVIEW OR ACTIVE -->
-                @if (previewFormat === 'index_banner' || isFormatSelected('index_banner')) {
-                  <div class="sim-index-banner-insertion">
-                    <div class="sim-insertion-label">
-                      <i class="fas fa-location-dot"></i>
-                      <span>Vị trí chèn: {{ getPositionLabel(formEvent.displayConfig.indexBanner.position) }}</span>
-                    </div>
-                    <div class="home-event-banner-card"
-                      [class.style-navy]="formEvent.displayConfig.indexBanner.style === 'navy'"
-                      [class.style-card]="formEvent.displayConfig.indexBanner.style === 'card'"
-                      [class.style-highlight]="formEvent.displayConfig.indexBanner.style === 'highlight' || !formEvent.displayConfig.indexBanner.style">
-                      <div class="banner-decor-circle" aria-hidden="true"></div>
-                      <div class="banner-copy">
-                        <span class="banner-tag">
-                          <i class="fas fa-sparkles"></i>
-                          {{ formEvent.categoryName || 'Hoạt động & Sự kiện' }}
-                        </span>
-                        <h2 class="banner-title">{{ formEvent.displayTitle || formEvent.title }}</h2>
-                        <p class="banner-desc">{{ formEvent.summary || formEvent.content }}</p>
-                        <div class="banner-actions">
-                          @if (formEvent.cta.enabled) {
-                            <a class="banner-cta-btn" href="javascript:void(0)">
-                              <span>{{ formEvent.cta.label }}</span>
-                              <i class="fas fa-arrow-right"></i>
-                            </a>
-                          }
-                          <span class="banner-time-note">
-                            <i class="fas fa-calendar-check"></i>
-                            Diễn ra đến: {{ formEvent.schedule.endDate ? (formEvent.schedule.endDate | date:'dd/MM/yyyy') : 'Hạn đăng ký có hạn' }}
-                          </span>
-                        </div>
-                      </div>
-                      <div class="banner-visual">
-                        <img [src]="getCoverImageUrl(formEvent.bannerImage || formEvent.coverImage)" (error)="onImageError($event)" alt="Banner sự kiện" />
-                      </div>
-                    </div>
-                  </div>
-                }
-
-                <!-- Mini Order Cards Mock -->
-                <div class="sim-orders-preview-section">
-                  <div class="sim-section-header">
-                    <h4>Đơn hàng kỹ năng đặc định & Thực tập sinh nổi bật</h4>
-                    <span class="text-primary text-sm font-semibold">Xem tất cả 52 đơn →</span>
-                  </div>
-                  <div class="sim-orders-grid" [class.grid-mobile]="previewDevice === 'mobile'">
-                    <div class="sim-order-mini-card">
-                      <div class="order-badge-row">
-                        <span class="mini-badge bg-primary">Chế biến thực phẩm</span>
-                        <span class="mini-badge-sub">Tokyo</span>
-                      </div>
-                      <div class="order-title-txt">Đóng gói cơm hộp & Bento cao cấp</div>
-                      <div class="order-salary-txt">215,000 ¥ / tháng (36.5 triệu VNĐ)</div>
-                    </div>
-                    <div class="sim-order-mini-card">
-                      <div class="order-badge-row">
-                        <span class="mini-badge bg-success">Cơ khí điện tử</span>
-                        <span class="mini-badge-sub">Aichi</span>
-                      </div>
-                      <div class="order-title-txt">Vận hành máy gia công tiện CNC</div>
-                      <div class="order-salary-txt">230,000 ¥ / tháng (39.1 triệu VNĐ)</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- =================================================================== -->
-              <!-- 5. REALISTIC POPUPS & OVERLAYS                                     -->
-              <!-- =================================================================== -->
-
-              <!-- 5.1 POPUP CENTER (PIXEL-PERFECT WITH REAL SITE) -->
-              @if (previewFormat === 'popup_center') {
-                <div class="sim-center-popup-backdrop">
-                  <div class="site-center-popup-dialog"
-                    [class.layout-horizontal]="formEvent.displayConfig.popupCenter.layout === 'horizontal' && previewDevice === 'desktop'"
-                    [class.layout-vertical]="formEvent.displayConfig.popupCenter.layout === 'vertical'"
-                    [class.layout-banner-top]="formEvent.displayConfig.popupCenter.layout === 'banner_top' || !formEvent.displayConfig.popupCenter.layout">
-
-                    <!-- Close Button -->
-                    <button type="button" class="popup-close-btn" aria-label="Đóng thông báo">
-                      <i class="fas fa-xmark"></i>
-                    </button>
-
-                    <!-- Visual Cover / Banner -->
-                    <div class="popup-visual">
-                      <img [src]="getCoverImageUrl(formEvent.coverImage)" (error)="onImageError($event)" alt="Xem trước ảnh popup sự kiện" />
-                      <span class="popup-cat-badge">
-                        {{ formEvent.categoryName || 'Sự kiện VieJap' }}
-                      </span>
-                    </div>
-
-                    <!-- Popup Content -->
-                    <div class="popup-content">
-                      <h3 class="popup-title">
-                        {{ formEvent.displayTitle || formEvent.title }}
-                      </h3>
-
-                      @if (formEvent.summary) {
-                        <p class="popup-summary">
-                          {{ formEvent.summary }}
-                        </p>
-                      }
-
-                      @if (formEvent.content) {
-                        <p class="popup-detail">
-                          {{ formEvent.content }}
-                        </p>
-                      }
-
-                      <!-- Actions Row -->
-                      <div class="popup-actions-row">
-                        @if (formEvent.cta.enabled) {
-                          <a class="popup-cta-btn" href="javascript:void(0)">
-                            <span>{{ formEvent.cta.label }}</span>
-                            <i class="fas fa-arrow-right"></i>
-                          </a>
-                        }
-
-                        <button type="button" class="popup-dismiss-btn">
-                          Đóng thông báo
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              }
-
-              <!-- 5.2 CORNER POPUP TOAST -->
-              @if (previewFormat === 'popup_corner') {
-                <div class="sim-corner-toast-wrap"
-                  [class.corner-left]="formEvent.displayConfig.popupCorner.position === 'bottom_left'">
-                  <div class="corner-toast-card">
-                    <div class="corner-controls">
-                      <button type="button" class="ctrl-btn" title="Thu nhỏ"><i class="fas fa-window-minimize"></i></button>
-                      <button type="button" class="ctrl-btn" title="Đóng"><i class="fas fa-xmark"></i></button>
-                    </div>
-                    <div class="corner-body">
-                      <div class="corner-thumb">
-                        <img [src]="getCoverImageUrl(formEvent.coverImage)" (error)="onImageError($event)" alt="Xem trước ảnh góc màn hình" />
-                      </div>
-                      <div class="corner-info">
-                        <span class="corner-cat">{{ formEvent.categoryName || 'Thông báo' }}</span>
-                        <strong class="corner-title">{{ formEvent.displayTitle || formEvent.title }}</strong>
-                        @if (formEvent.summary) {
-                          <p class="corner-desc">{{ formEvent.summary }}</p>
-                        }
-                        @if (formEvent.cta.enabled) {
-                          <a class="corner-cta-link" href="javascript:void(0)">
-                            <span>{{ formEvent.cta.label }}</span> <i class="fas fa-arrow-right"></i>
-                          </a>
-                        }
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              }
-
-              <!-- 5.3 FLOATING EVENT BUTTON (FAB) -->
-              @if (previewFormat === 'floating_button' || isFormatSelected('floating_button')) {
-                <div class="sim-fab-wrap">
-                  <div class="site-events-fab-btn">
-                    <div class="fab-icon-wrap"><i class="fas fa-gift"></i></div>
-                    <span class="fab-label">Sự kiện</span>
-                    <span class="fab-count-badge">1</span>
-                  </div>
-                </div>
-              }
-
-              <!-- 5.4 EVENTS SLIDE-OVER DRAWER -->
-              @if (previewFormat === 'list') {
-                <div class="sim-drawer-backdrop">
-                  <div class="sim-drawer-panel" [class.drawer-mobile]="previewDevice === 'mobile'">
-                    <div class="drawer-header">
-                      <div class="drawer-header-title">
-                        <div class="drawer-icon-wrap"><i class="fas fa-calendar-check"></i></div>
-                        <div>
-                          <h4>Sự kiện & Hoạt động</h4>
-                          <small class="drawer-sub">Chương trình ưu đãi đang diễn ra</small>
-                        </div>
-                      </div>
-                      <button type="button" class="drawer-close-btn"><i class="fas fa-xmark"></i></button>
-                    </div>
-                    <div class="drawer-events-list">
-                      <div class="drawer-event-card">
-                        <div class="card-thumb">
-                          <img [src]="getCoverImageUrl(formEvent.coverImage)" (error)="onImageError($event)" alt="Sự kiện" />
-                          <span class="card-cat-badge">{{ formEvent.categoryName }}</span>
-                        </div>
-                        <div class="card-body">
-                          <h4 class="card-title">{{ formEvent.displayTitle || formEvent.title }}</h4>
-                          <p class="card-summary">{{ formEvent.summary || formEvent.content }}</p>
-                          <div class="card-footer-meta">
-                            <span class="meta-date"><i class="fas fa-calendar"></i> Đến {{ formEvent.schedule.endDate ? (formEvent.schedule.endDate | date:'dd/MM/yyyy') : 'Có hạn' }}</span>
-                            @if (formEvent.cta.enabled) {
-                              <span class="meta-link">{{ formEvent.cta.label }} →</span>
-                            }
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              }
-
-            </div>
-          </div>
         </div>
       </div>
     </div>

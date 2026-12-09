@@ -14,10 +14,9 @@ import {
   EventStatus,
 } from './events-admin.models';
 import { EventsAdminService } from './events-admin.service';
+import { EVENT_FIELD_GUIDES, EventFieldGuide } from './events-admin.guides';
 
-type WizardTab = 'basic' | 'formats' | 'cta' | 'schedule' | 'preview';
-type PreviewDevice = 'desktop' | 'mobile';
-type PreviewFormat = 'popup_center' | 'popup_corner' | 'top_bar' | 'index_banner' | 'floating_button' | 'list';
+type WizardTab = 'basic' | 'formats' | 'cta' | 'schedule';
 
 @Component({
   selector: 'app-events-admin',
@@ -65,9 +64,10 @@ export class EventsAdminComponent implements OnInit {
   editingId: string | null = null;
   formEvent!: EventItem;
 
-  // Live preview state
-  previewDevice: PreviewDevice = 'desktop';
-  previewFormat: PreviewFormat = 'popup_center';
+  // Field guidance state
+  readonly fieldGuides: Record<string, EventFieldGuide> = EVENT_FIELD_GUIDES;
+  showAllGuides = false;
+  private expandedGuides = new Set<string>();
 
   // Delete modal
   deletingEvent: EventItem | null = null;
@@ -121,8 +121,7 @@ export class EventsAdminComponent implements OnInit {
     this.editingId = null;
     this.resetForm();
     this.activeTab = 'basic';
-    this.previewDevice = 'desktop';
-    this.previewFormat = (this.formEvent.displayFormats[0] as PreviewFormat) || 'popup_center';
+    this.expandedGuides.clear();
     this.isEditorOpen = true;
   }
 
@@ -131,10 +130,41 @@ export class EventsAdminComponent implements OnInit {
     // Deep clone event to prevent accidental mutations
     this.formEvent = JSON.parse(JSON.stringify(event));
     this.activeTab = 'basic';
-    this.previewDevice = 'desktop';
-    const initialFormat = this.formEvent.displayFormats.find((f) => f !== 'list') || 'popup_center';
-    this.previewFormat = initialFormat as PreviewFormat;
+    this.expandedGuides.clear();
     this.isEditorOpen = true;
+  }
+
+  isGuideOpen(key: string): boolean {
+    return this.showAllGuides || this.expandedGuides.has(key);
+  }
+
+  toggleFieldGuide(key: string): void {
+    if (this.showAllGuides) {
+      this.showAllGuides = false;
+      this.expandedGuides = new Set(
+        Object.keys(this.fieldGuides).filter((k) => k !== key),
+      );
+      return;
+    }
+    if (this.expandedGuides.has(key)) {
+      this.expandedGuides.delete(key);
+    } else {
+      this.expandedGuides.add(key);
+    }
+  }
+
+  toggleAllGuides(): void {
+    this.showAllGuides = !this.showAllGuides;
+    if (!this.showAllGuides) {
+      this.expandedGuides.clear();
+    }
+  }
+
+  goToTab(tab: WizardTab): void {
+    this.activeTab = tab;
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   closeEditor(): void {
@@ -233,18 +263,11 @@ export class EventsAdminComponent implements OnInit {
     if (idx > -1) {
       if (this.formEvent.displayFormats.length > 1) {
         this.formEvent.displayFormats.splice(idx, 1);
-        if (this.previewFormat === format) {
-          const next = this.formEvent.displayFormats.find((f) => f !== 'list');
-          this.previewFormat = (next as PreviewFormat) || 'popup_center';
-        }
       } else {
         this.toast.error('Phải chọn tối thiểu 1 hình thức hiển thị cho sự kiện.');
       }
     } else {
       this.formEvent.displayFormats.push(format);
-      if (format !== 'list') {
-        this.previewFormat = format as PreviewFormat;
-      }
     }
   }
 
