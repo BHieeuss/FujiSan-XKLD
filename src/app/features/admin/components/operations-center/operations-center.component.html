@@ -1503,7 +1503,7 @@
 @if (showTaskFormModal) {
   <div class="ops-modal-backdrop" (click)="closeTaskFormModal()" role="presentation">
     <div
-      class="ops-modal-card"
+      class="ops-modal-card task-modal-card"
       role="dialog"
       aria-modal="true"
       [attr.aria-label]="editingTaskId ? 'Chỉnh sửa công việc' : 'Tạo công việc mới'"
@@ -1514,7 +1514,7 @@
           <i [class]="editingTaskId ? 'fas fa-pen-to-square' : 'fas fa-clipboard-list'" aria-hidden="true"></i>
           <div>
             <h3>{{ editingTaskId ? 'Chỉnh sửa công việc' : 'Tạo &amp; phân công công việc mới' }}</h3>
-            <p>Nhập nội dung công việc, chọn nhân viên thực hiện từ hệ thống và thời gian áp dụng.</p>
+            <p>Giao việc theo danh sách nhân sự thực tế, chọn thời gian và theo dõi tiến độ.</p>
           </div>
         </div>
         <button type="button" class="btn-close-modal" (click)="closeTaskFormModal()" title="Đóng" aria-label="Đóng cửa sổ">
@@ -1522,185 +1522,195 @@
         </button>
       </div>
 
-      <form (ngSubmit)="submitTaskForm()" class="modal-body">
-        @if (taskFormError) {
-          <div class="form-error-banner" role="alert">
-            <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
-            <span>{{ taskFormError }}</span>
-          </div>
-        }
-
-        <!-- 1. Nội dung công việc -->
-        <div class="form-group">
-          <label for="taskFormTitle">Nội dung công việc <span class="text-danger">*</span></label>
-          <input
-            type="text"
-            id="taskFormTitle"
-            name="taskFormTitle"
-            class="form-control"
-            placeholder="Ví dụ: Hoàn thiện danh sách phỏng vấn đơn cơ khí ngày 15/12..."
-            [(ngModel)]="taskForm.title"
-            required
-          />
-        </div>
-
-        <div class="form-group">
-          <label for="taskFormDesc">Mô tả chi tiết (không bắt buộc)</label>
-          <textarea
-            id="taskFormDesc"
-            name="taskFormDesc"
-            class="form-control"
-            rows="3"
-            placeholder="Hướng dẫn cụ thể, lưu ý hoặc nội dung dài cần nhân viên nắm rõ..."
-            [(ngModel)]="taskForm.description"
-          ></textarea>
-        </div>
-
-        <!-- 2. Nhân viên thực hiện (Truy xuất trực tiếp từ CSDL Users) -->
-        <div class="form-group">
-          <div class="label-action-row">
-            <label>
-              Nhân viên thực hiện <span class="text-danger">*</span>
-              <span class="selected-count-hint">({{ taskForm.assignedUserIds.length }} đã chọn)</span>
-            </label>
-            <button
-              type="button"
-              class="btn-link-refresh"
-              (click)="refreshStaffFromServer()"
-              [disabled]="loadingStaff()"
-            >
-              <i [class]="loadingStaff() ? 'fas fa-spinner fa-spin' : 'fas fa-rotate'" aria-hidden="true"></i>
-              <span>Tải lại danh sách nhân viên</span>
-            </button>
-          </div>
-
-          @if (staffLoadError()) {
-            <div class="staff-error-box">
-              <span>{{ staffLoadError() }}</span>
-            </div>
-          } @else {
-            <div class="staff-picker-box">
-              <input
-                type="text"
-                class="staff-picker-search"
-                [(ngModel)]="staffPickerSearch"
-                name="staffPickerSearch"
-                placeholder="Tìm nhanh tên nhân viên hoặc phòng ban..."
-                aria-label="Tìm nhân viên trong danh sách"
-              />
-
-              @if (loadingStaff() && !modalStaffPickerList.length) {
-                <div class="staff-picker-loading">Đang đồng bộ danh sách nhân viên từ cơ sở dữ liệu...</div>
-              } @else if (!modalStaffPickerList.length) {
-                <div class="staff-picker-empty">Không tìm thấy nhân viên phù hợp.</div>
-              } @else {
-                <div class="staff-checkbox-list">
-                  @for (st of modalStaffPickerList; track st.id) {
-                    <label
-                      class="staff-checkbox-item"
-                      [class.checked]="st.isSelected"
-                      [class.disabled]="!canAssignTasks() || (!st.isActive && !st.isSelected)"
-                    >
-                      <input
-                        type="checkbox"
-                        [checked]="st.isSelected"
-                        [disabled]="!canAssignTasks()"
-                        (change)="toggleStaffInForm(st.id)"
-                      />
-                      <span class="staff-avatar sm">{{ getStaffInitials(st.name) }}</span>
-                      <span class="staff-info">
-                        <strong>{{ st.name }}</strong>
-                        <small>
-                          {{ st.role }}{{ st.department ? ' · ' + st.department : '' }}
-                          @if (!st.isActive) {
-                            <span class="locked-flag"> (Tài khoản ngừng hoạt động)</span>
-                          }
-                        </small>
-                      </span>
-                    </label>
-                  }
-                </div>
-              }
+      <form (ngSubmit)="submitTaskForm()" class="task-modal-form">
+        <div class="modal-body">
+          @if (taskFormError) {
+            <div class="form-error-banner" role="alert">
+              <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+              <span>{{ taskFormError }}</span>
             </div>
           }
-        </div>
 
-        <!-- 3. Thời gian thực hiện (Ngày hoặc Khoảng ngày/tuần) -->
-        <div class="form-group">
-          <div class="label-action-row">
-            <label>Thời gian thực hiện</label>
-            <div class="quick-date-presets">
-              <button type="button" class="btn-preset" (click)="applyQuickDateRange('today')">Hôm nay</button>
-              <button type="button" class="btn-preset" (click)="applyQuickDateRange('tomorrow')">Ngày mai</button>
-              <button type="button" class="btn-preset" (click)="applyQuickDateRange('this_week')">Tuần này</button>
-              <button type="button" class="btn-preset" (click)="applyQuickDateRange('next_week')">Tuần tới</button>
-            </div>
+          <!-- 1. Nội dung công việc -->
+          <div class="form-group">
+            <label for="taskFormTitle" class="field-label">
+              Nội dung công việc <span class="text-danger">*</span>
+            </label>
+            <input
+              type="text"
+              id="taskFormTitle"
+              name="taskFormTitle"
+              class="form-control"
+              placeholder="Ví dụ: Hoàn thiện danh sách phỏng vấn đơn cơ khí ngày 15/12..."
+              [(ngModel)]="taskForm.title"
+              required
+            />
           </div>
 
-          <div class="form-row-2">
-            <div>
-              <label for="taskStartDate" class="sub-field-label">Ngày bắt đầu <span class="text-danger">*</span></label>
-              <input
-                type="date"
-                id="taskStartDate"
-                name="taskStartDate"
-                class="form-control"
-                [(ngModel)]="taskForm.startDate"
-                required
-              />
+          <div class="form-group">
+            <label for="taskFormDesc" class="field-label">Mô tả chi tiết (không bắt buộc)</label>
+            <textarea
+              id="taskFormDesc"
+              name="taskFormDesc"
+              class="form-control"
+              rows="2"
+              placeholder="Hướng dẫn cụ thể, lưu ý hoặc nội dung dài cần nhân viên nắm rõ..."
+              [(ngModel)]="taskForm.description"
+            ></textarea>
+          </div>
+
+          <!-- 2. Nhân viên thực hiện (Truy xuất trực tiếp từ CSDL Users) -->
+          <div class="form-group">
+            <div class="label-action-row">
+              <label class="field-label">
+                Nhân viên thực hiện <span class="text-danger">*</span>
+                <span class="selected-count-hint">({{ taskForm.assignedUserIds.length }} đã chọn)</span>
+              </label>
+              <button
+                type="button"
+                class="btn-link-refresh"
+                (click)="refreshStaffFromServer()"
+                [disabled]="loadingStaff()"
+              >
+                <i [class]="loadingStaff() ? 'fas fa-spinner fa-spin' : 'fas fa-rotate'" aria-hidden="true"></i>
+                <span>Tải lại danh sách</span>
+              </button>
             </div>
-            <div>
-              <div class="label-action-row">
-                <label for="taskEndDate" class="sub-field-label">Ngày kết thúc (tùy chọn)</label>
-                @if (taskForm.endDate) {
-                  <button type="button" class="btn-clear-date" (click)="taskForm.endDate = ''">
-                    Làm trong 1 ngày
-                  </button>
+
+            @if (staffLoadError()) {
+              <div class="staff-error-box">
+                <span>{{ staffLoadError() }}</span>
+              </div>
+            } @else {
+              <div class="staff-picker-box">
+                <div class="staff-picker-search-wrap">
+                  <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                  <input
+                    type="text"
+                    class="staff-picker-search"
+                    [(ngModel)]="staffPickerSearch"
+                    name="staffPickerSearch"
+                    placeholder="Tìm nhanh tên nhân viên hoặc phòng ban..."
+                    aria-label="Tìm nhân viên trong danh sách"
+                  />
+                </div>
+
+                @if (loadingStaff() && !modalStaffPickerList.length) {
+                  <div class="staff-picker-loading">Đang đồng bộ danh sách nhân viên từ cơ sở dữ liệu...</div>
+                } @else if (!modalStaffPickerList.length) {
+                  <div class="staff-picker-empty">Không tìm thấy nhân viên phù hợp.</div>
+                } @else {
+                  <div class="staff-checkbox-list">
+                    @for (st of modalStaffPickerList; track st.id) {
+                      <label
+                        class="staff-checkbox-item"
+                        [class.checked]="st.isSelected"
+                        [class.disabled]="!canAssignTasks() || (!st.isActive && !st.isSelected)"
+                      >
+                        <input
+                          type="checkbox"
+                          [checked]="st.isSelected"
+                          [disabled]="!canAssignTasks()"
+                          (change)="toggleStaffInForm(st.id)"
+                        />
+                        <span class="staff-avatar sm">{{ getStaffInitials(st.name) }}</span>
+                        <span class="staff-info">
+                          <strong class="staff-picker-name">{{ st.name }}</strong>
+                          <small class="staff-picker-role">
+                            {{ st.role }}{{ st.department ? ' · ' + st.department : '' }}
+                            @if (!st.isActive) {
+                              <span class="locked-flag">Ngừng hoạt động</span>
+                            }
+                          </small>
+                        </span>
+                      </label>
+                    }
+                  </div>
                 }
               </div>
+            }
+          </div>
+
+          <!-- 3. Thời gian thực hiện (Ngày hoặc Khoảng ngày/tuần) -->
+          <div class="modal-schedule-section">
+            <div class="label-action-row">
+              <label class="field-label">Thời gian thực hiện</label>
+              <div class="quick-date-presets">
+                <button type="button" class="btn-preset" (click)="applyQuickDateRange('today')">Hôm nay</button>
+                <button type="button" class="btn-preset" (click)="applyQuickDateRange('tomorrow')">Ngày mai</button>
+                <button type="button" class="btn-preset" (click)="applyQuickDateRange('this_week')">Tuần này</button>
+                <button type="button" class="btn-preset" (click)="applyQuickDateRange('next_week')">Tuần tới</button>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="sub-field-col">
+                <label for="taskStartDate" class="sub-field-label">
+                  Ngày bắt đầu <span class="text-danger">*</span>
+                </label>
+                <input
+                  type="date"
+                  id="taskStartDate"
+                  name="taskStartDate"
+                  class="form-control"
+                  [(ngModel)]="taskForm.startDate"
+                  required
+                />
+              </div>
+
+              <div class="sub-field-col">
+                <div class="label-action-row">
+                  <label for="taskEndDate" class="sub-field-label">Ngày kết thúc (tùy chọn)</label>
+                  @if (taskForm.endDate) {
+                    <button type="button" class="btn-clear-date" (click)="taskForm.endDate = ''">
+                      Làm 1 ngày
+                    </button>
+                  }
+                </div>
+                <input
+                  type="date"
+                  id="taskEndDate"
+                  name="taskEndDate"
+                  class="form-control"
+                  [min]="taskForm.startDate"
+                  [(ngModel)]="taskForm.endDate"
+                />
+              </div>
+            </div>
+            <small class="field-help">Để trống Ngày kết thúc nếu công việc chỉ thực hiện trong ngày bắt đầu.</small>
+          </div>
+
+          <!-- 4. Trạng thái & Tiến độ -->
+          <div class="form-row-2 modal-status-row">
+            <div class="form-group">
+              <label for="taskFormStatus" class="field-label">Trạng thái công việc</label>
+              <select
+                id="taskFormStatus"
+                name="taskFormStatus"
+                class="form-select"
+                [ngModel]="taskForm.status"
+                (ngModelChange)="onTaskFormStatusChange($event)"
+              >
+                <option value="chua_thuc_hien">Chưa thực hiện</option>
+                <option value="dang_thuc_hien">Đang thực hiện</option>
+                <option value="hoan_thanh">Đã hoàn thành</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="taskFormProgress" class="field-label">Tiến độ ({{ taskForm.progressPercent }}%)</label>
               <input
-                type="date"
-                id="taskEndDate"
-                name="taskEndDate"
-                class="form-control"
-                [min]="taskForm.startDate"
-                [(ngModel)]="taskForm.endDate"
+                type="range"
+                id="taskFormProgress"
+                name="taskFormProgress"
+                min="0"
+                max="100"
+                step="5"
+                class="progress-range-input"
+                [ngModel]="taskForm.progressPercent"
+                (ngModelChange)="onTaskFormProgressChange($event)"
               />
             </div>
-          </div>
-          <small class="field-help">Để trống Ngày kết thúc nếu công việc chỉ thực hiện trong ngày bắt đầu.</small>
-        </div>
-
-        <!-- 4. Trạng thái & Tiến độ -->
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="taskFormStatus">Trạng thái công việc</label>
-            <select
-              id="taskFormStatus"
-              name="taskFormStatus"
-              class="form-select"
-              [ngModel]="taskForm.status"
-              (ngModelChange)="onTaskFormStatusChange($event)"
-            >
-              <option value="chua_thuc_hien">Chưa thực hiện</option>
-              <option value="dang_thuc_hien">Đang thực hiện</option>
-              <option value="hoan_thanh">Đã hoàn thành</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label for="taskFormProgress">Tiến độ ({{ taskForm.progressPercent }}%)</label>
-            <input
-              type="range"
-              id="taskFormProgress"
-              name="taskFormProgress"
-              min="0"
-              max="100"
-              step="5"
-              class="progress-range-input"
-              [ngModel]="taskForm.progressPercent"
-              (ngModelChange)="onTaskFormProgressChange($event)"
-            />
           </div>
         </div>
 
