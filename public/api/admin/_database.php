@@ -304,6 +304,36 @@ function admin_database_ensure_schema(PDO $database): void
         }
     } catch (Throwable) {}
 
+    $database->exec(
+        'CREATE TABLE IF NOT EXISTS admin_tasks (
+            id VARCHAR(64) NOT NULL PRIMARY KEY,
+            title VARCHAR(255) NOT NULL,
+            description LONGTEXT NOT NULL,
+            category VARCHAR(48) NOT NULL DEFAULT \'general\',
+            priority VARCHAR(16) NOT NULL DEFAULT \'medium\',
+            status VARCHAR(32) NOT NULL DEFAULT \'chua_thuc_hien\',
+            progress_percent INT NOT NULL DEFAULT 0,
+            start_date DATE NULL DEFAULT NULL,
+            end_date DATE NULL DEFAULT NULL,
+            due_at DATETIME NULL DEFAULT NULL,
+            assigned_to VARCHAR(64) NOT NULL DEFAULT \'\',
+            assigned_to_name VARCHAR(160) NOT NULL DEFAULT \'\',
+            assignees_json LONGTEXT NOT NULL,
+            assigned_by_id VARCHAR(64) NOT NULL DEFAULT \'\',
+            assigned_by VARCHAR(120) NOT NULL DEFAULT \'Quản trị viên\',
+            target_type VARCHAR(32) NOT NULL DEFAULT \'general\',
+            target_id VARCHAR(64) NOT NULL DEFAULT \'\',
+            target_name VARCHAR(160) NOT NULL DEFAULT \'\',
+            target_url VARCHAR(255) NOT NULL DEFAULT \'\',
+            notes TEXT NULL,
+            completed_at DATETIME NULL DEFAULT NULL,
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NOT NULL,
+            INDEX admin_tasks_status_dates_index (status, start_date, end_date),
+            INDEX admin_tasks_assigned_to_index (assigned_to)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+
     $statement = $database->prepare(
         'INSERT IGNORE INTO admin_accounts (username, password_hash)
          VALUES (:username, :password_hash)'

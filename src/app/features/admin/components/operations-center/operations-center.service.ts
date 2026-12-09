@@ -5,9 +5,11 @@ import { AdminAuthService } from '../../services/admin-auth.service';
 import {
   AdminActivityLogItem,
   AdminNotificationItem,
+  AdminOperationsStats,
   AdminStaffItem,
   AdminTaskItem,
   OperationsDashboardPayload,
+  TaskStatus,
 } from './operations-center.models';
 
 @Injectable({
@@ -186,9 +188,36 @@ export class OperationsCenterService {
     );
   }
 
-  async createTask(taskData: Partial<AdminTaskItem>): Promise<{ success: boolean; task: AdminTaskItem }> {
+  async getTasks(filters?: {
+    status?: string;
+    assignedTo?: string;
+    viewScope?: string;
+    date?: string;
+    weekStart?: string;
+    search?: string;
+  }): Promise<AdminTaskItem[]> {
+    const params = new URLSearchParams({ action: 'tasks' });
+    if (filters?.status) params.set('status', filters.status);
+    if (filters?.assignedTo) params.set('assignedTo', filters.assignedTo);
+    if (filters?.viewScope) params.set('viewScope', filters.viewScope);
+    if (filters?.date) params.set('date', filters.date);
+    if (filters?.weekStart) params.set('weekStart', filters.weekStart);
+    if (filters?.search) params.set('search', filters.search);
+    const res = await firstValueFrom(
+      this.http.get<{ tasks: AdminTaskItem[] }>(`${this.endpoint}?${params.toString()}`)
+    );
+    return res.tasks || [];
+  }
+
+  async createTask(
+    taskData: Partial<AdminTaskItem> & {
+      assignedUserIds?: string[];
+      startDate?: string;
+      endDate?: string | null;
+    }
+  ): Promise<{ success: boolean; task: AdminTaskItem; stats?: AdminOperationsStats; message?: string }> {
     return await firstValueFrom(
-      this.http.post<{ success: boolean; task: AdminTaskItem }>(
+      this.http.post<{ success: boolean; task: AdminTaskItem; stats?: AdminOperationsStats; message?: string }>(
         `${this.endpoint}?action=create-task`,
         taskData,
         { headers: this.getCsrfHeaders() }
@@ -196,11 +225,43 @@ export class OperationsCenterService {
     );
   }
 
-  async updateTask(id: string, updates: Partial<AdminTaskItem>): Promise<{ success: boolean; task: AdminTaskItem }> {
+  async updateTask(
+    id: string,
+    updates: Partial<AdminTaskItem> & {
+      assignedUserIds?: string[];
+      startDate?: string;
+      endDate?: string | null;
+    }
+  ): Promise<{ success: boolean; task: AdminTaskItem; stats?: AdminOperationsStats; message?: string }> {
     return await firstValueFrom(
-      this.http.put<{ success: boolean; task: AdminTaskItem }>(
+      this.http.put<{ success: boolean; task: AdminTaskItem; stats?: AdminOperationsStats; message?: string }>(
         this.endpoint,
         { id, ...updates },
+        { headers: this.getCsrfHeaders() }
+      )
+    );
+  }
+
+  async updateTaskProgress(
+    id: string,
+    payload: { status?: TaskStatus; progressPercent?: number; notes?: string }
+  ): Promise<{ success: boolean; task: AdminTaskItem; stats?: AdminOperationsStats; message?: string }> {
+    return await firstValueFrom(
+      this.http.post<{ success: boolean; task: AdminTaskItem; stats?: AdminOperationsStats; message?: string }>(
+        `${this.endpoint}?action=update-task-progress`,
+        { id, ...payload },
+        { headers: this.getCsrfHeaders() }
+      )
+    );
+  }
+
+  async deleteTask(
+    id: string
+  ): Promise<{ success: boolean; deletedId: string; stats?: AdminOperationsStats; message: string }> {
+    return await firstValueFrom(
+      this.http.post<{ success: boolean; deletedId: string; stats?: AdminOperationsStats; message: string }>(
+        `${this.endpoint}?action=delete-task`,
+        { id },
         { headers: this.getCsrfHeaders() }
       )
     );
@@ -209,20 +270,22 @@ export class OperationsCenterService {
   async assignStaff(
     targetType: 'student' | 'task',
     targetId: string,
-    staffId: string
+    staffId: string,
+    assignedUserIds?: string[]
   ): Promise<{ success: boolean; message: string }> {
     return await firstValueFrom(
       this.http.post<{ success: boolean; message: string }>(
         `${this.endpoint}?action=assign-staff`,
-        { targetType, targetId, staffId },
+        { targetType, targetId, staffId, ...(assignedUserIds ? { assignedUserIds } : {}) },
         { headers: this.getCsrfHeaders() }
       )
     );
   }
 
-  async getStaffList(): Promise<AdminStaffItem[]> {
+  async getStaffList(activeOnly = false): Promise<AdminStaffItem[]> {
+    const query = activeOnly ? '&activeOnly=true' : '';
     const res = await firstValueFrom(
-      this.http.get<{ staff: AdminStaffItem[] }>(`${this.endpoint}?action=staff`)
+      this.http.get<{ staff: AdminStaffItem[] }>(`${this.endpoint}?action=staff${query}`)
     );
     return res.staff || [];
   }

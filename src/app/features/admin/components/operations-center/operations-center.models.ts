@@ -63,28 +63,43 @@ export interface AdminActivityLogItem {
 }
 
 export type TaskStatus =
-  | 'cho_xu_ly'
-  | 'dang_xu_ly'
-  | 'cho_bo_sung'
-  | 'can_xac_nhan'
+  | 'chua_thuc_hien'
+  | 'dang_thuc_hien'
   | 'hoan_thanh';
+
+export interface TaskAssignee {
+  id: string;
+  username?: string;
+  name: string;
+  role?: string;
+  department?: string;
+  avatarUrl?: string;
+  isActive: boolean;
+  isMissing?: boolean;
+}
 
 export interface AdminTaskItem {
   id: string;
   title: string;
   description: string;
-  category: 'student_check' | 'document_verify' | 'order_review' | 'supplement_followup' | 'general';
-  priority: NotificationPriority;
+  category?: string;
+  priority?: NotificationPriority;
   status: TaskStatus;
+  progressPercent: number;
+  startDate: string;
+  endDate?: string | null;
+  dueAt: string;
+  isOverdue?: boolean;
   targetType: string;
   targetId: string;
   targetName: string;
   targetUrl: string;
   assignedTo: string;
   assignedToName: string;
+  assignedUserIds: string[];
+  assignees: TaskAssignee[];
+  assignedById?: string;
   assignedBy: string;
-  dueAt: string;
-  isOverdue?: boolean;
   completedAt?: string | null;
   notes?: string;
   createdAt: string;
@@ -93,12 +108,17 @@ export interface AdminTaskItem {
 
 export interface AdminStaffItem {
   id: string;
+  username?: string;
   name: string;
   role: string;
+  roleId?: string;
+  department?: string;
   email: string;
   phone: string;
   avatarUrl: string;
+  status?: 'active' | 'locked';
   isActive: boolean;
+  isSuperAdmin?: boolean;
   createdAt: string;
 }
 
@@ -110,8 +130,13 @@ export interface AdminOperationsStats {
   activeOrders: number;
   totalOrders: number;
   totalStudents: number;
+  totalTasks?: number;
+  notStartedTasks?: number;
+  inProgressTasks?: number;
+  completedTasks?: number;
   pendingTasks: number;
   overdueTasks: number;
+  todayTasks?: number;
   lastUpdatedAt: string;
 }
 

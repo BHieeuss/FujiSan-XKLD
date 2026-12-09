@@ -2,6 +2,7 @@ import { Injectable, signal } from '@angular/core';
 
 export interface AdminSession {
   authenticated: true;
+  userId?: string;
   username: string;
   csrfToken: string;
   fullName?: string;
@@ -15,6 +16,7 @@ export interface AdminSession {
 
 interface AdminApiResponse {
   authenticated?: boolean;
+  userId?: string;
   username?: string;
   fullName?: string;
   email?: string;
@@ -150,6 +152,7 @@ export class AdminAuthService {
 
     this.session.set({
       authenticated: true,
+      userId: response.userId || response.username,
       username: response.username,
       csrfToken: response.csrfToken,
       fullName: response.fullName || response.username,

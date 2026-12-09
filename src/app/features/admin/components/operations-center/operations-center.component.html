@@ -1,24 +1,30 @@
 <div class="ops-center-container">
-  <!-- 1. TOP HEADER (CLEAN & MODERN) -->
+  <!-- 1. TOP HEADER (TỐI GIẢN, TẬP TRUNG PHÂN CÔNG) -->
   <header class="ops-header">
     <div class="ops-header-main">
       <div class="ops-header-title-box">
         <div class="ops-header-badge">
-          <i class="fas fa-tower-broadcast"></i>
+          <i class="fas fa-clipboard-check" aria-hidden="true"></i>
           <span>Trung tâm điều hành</span>
         </div>
-        <h1 class="ops-title">Trung tâm thông báo & Phân công</h1>
+        <h1 class="ops-title">Phân công công việc &amp; Thông báo</h1>
         <p class="ops-desc">
-          Theo dõi thông tin hoạt động, phê duyệt hồ sơ và phân công nhiệm vụ tập trung.
+          Giao việc trực tiếp theo danh sách nhân sự thực tế, theo dõi tiến độ theo ngày hoặc tuần và cập nhật thông báo hệ thống.
         </p>
       </div>
 
       <div class="ops-header-actions">
         @if (dashboard()?.unreadCount) {
-          <span class="unread-pill-pulse" title="Số thông báo chưa đọc">
-            <span class="pulse-dot"></span>
-            <strong>{{ dashboard()?.unreadCount }}</strong> chưa đọc
-          </span>
+          <button
+            type="button"
+            class="unread-pill-btn"
+            (click)="switchViewMode('feed'); selectTab('unread')"
+            title="Xem các thông báo chưa đọc"
+          >
+            <span class="unread-dot-live" aria-hidden="true"></span>
+            <strong>{{ dashboard()?.unreadCount }}</strong>
+            <span>thông báo mới</span>
+          </button>
         }
 
         <button
@@ -28,79 +34,40 @@
           [disabled]="refreshing()"
           title="Làm mới dữ liệu từ máy chủ"
         >
-          <i [class]="refreshing() ? 'fas fa-arrows-rotate fa-spin' : 'fas fa-arrows-rotate'"></i>
+          <i [class]="refreshing() ? 'fas fa-arrows-rotate fa-spin' : 'fas fa-arrows-rotate'" aria-hidden="true"></i>
           <span>Làm mới</span>
         </button>
 
-        @if (dashboard()?.unreadCount) {
+        @if (canCreateTask()) {
           <button
             type="button"
-            class="btn-header btn-mark-all"
-            (click)="markAllAsRead()"
-            title="Đánh dấu tất cả thông báo là đã đọc"
+            class="btn-header btn-create-task"
+            (click)="openCreateTaskModal()"
+            title="Tạo và phân công công việc mới"
           >
-            <i class="fas fa-check-double"></i>
-            <span>Đã đọc hết</span>
+            <i class="fas fa-plus" aria-hidden="true"></i>
+            <span>Tạo công việc</span>
           </button>
         }
-
-        <button
-          type="button"
-          class="btn-header btn-create-task"
-          (click)="openCreateTaskModal()"
-          title="Giao việc mới cho nhân viên"
-        >
-          <i class="fas fa-plus"></i>
-          <span>Giao việc mới</span>
-        </button>
       </div>
     </div>
 
-    <!-- PRIMARY VIEW SWITCHER TABS -->
+    <!-- PRIMARY NAVIGATION TABS -->
     <nav class="ops-main-nav-tabs" aria-label="Điều hướng phân khu điều hành">
       <button
         type="button"
         class="nav-tab-item"
-        [class.active]="viewMode() === 'feed' || viewMode() === 'detail'"
-        (click)="switchViewMode('feed')"
+        [class.active]="viewMode() === 'workspace'"
+        (click)="switchViewMode('workspace')"
       >
-        <i class="fas fa-bell"></i>
-        <span>Thông báo & Hoạt động</span>
-        @if (dashboard()?.unreadCount) {
-          <span class="badge-count unread">{{ dashboard()?.unreadCount }}</span>
-        } @else if (dashboard()?.total) {
-          <span class="badge-count">{{ dashboard()?.total }}</span>
+        <i class="fas fa-list-check" aria-hidden="true"></i>
+        <span>Phân công &amp; Tổng quan</span>
+        @if (taskStatsSummary.incomplete > 0) {
+          <span class="badge-count">{{ taskStatsSummary.incomplete }}</span>
         }
-      </button>
-
-      <button
-        type="button"
-        class="nav-tab-item tab-trash"
-        [class.active]="viewMode() === 'trash'"
-        (click)="switchViewMode('trash')"
-        title="Thùng rác thông báo (tự động xóa sau 30 ngày)"
-      >
-        <i class="fas fa-trash-can"></i>
-        <span>Thùng rác</span>
-        @if (dashboard()?.trashCount) {
-          <span class="badge-count trash-badge">{{ dashboard()?.trashCount }}</span>
-        }
-      </button>
-
-      <button
-        type="button"
-        class="nav-tab-item"
-        [class.active]="viewMode() === 'tasks'"
-        (click)="switchViewMode('tasks')"
-      >
-        <i class="fas fa-list-check"></i>
-        <span>Việc cần làm</span>
-        @if (dashboard()?.stats?.pendingTasks) {
-          <span class="badge-count">{{ dashboard()?.stats?.pendingTasks }}</span>
-        }
-        @if ((dashboard()?.stats?.overdueTasks || 0) > 0) {
-          <span class="badge-count overdue" title="Công việc quá hạn!">
-            {{ dashboard()?.stats?.overdueTasks }} quá hạn
+        @if (taskStatsSummary.overdue > 0) {
+          <span class="badge-count overdue" title="Công việc đang quá hạn">
+            {{ taskStatsSummary.overdue }} quá hạn
           </span>
         }
       </button>
@@ -108,40 +75,911 @@
       <button
         type="button"
         class="nav-tab-item"
+        [class.active]="viewMode() === 'feed' || viewMode() === 'detail'"
+        (click)="switchViewMode('feed')"
+      >
+        <i class="fas fa-bell" aria-hidden="true"></i>
+        <span>Thông báo chi tiết</span>
+        @if (dashboard()?.unreadCount) {
+          <span class="badge-count unread">{{ dashboard()?.unreadCount }}</span>
+        } @else if (dashboard()?.total) {
+          <span class="badge-count">{{ dashboard()?.total }}</span>
+        }
+      </button>
+
+      @if (auth.hasPermission('notifications.trash_view')) {
+        <button
+          type="button"
+          class="nav-tab-item"
+          [class.active]="viewMode() === 'trash'"
+          (click)="switchViewMode('trash')"
+          title="Thùng rác thông báo (tự động xóa sau 30 ngày)"
+        >
+          <i class="fas fa-trash-can" aria-hidden="true"></i>
+          <span>Thùng rác</span>
+          @if (dashboard()?.trashCount) {
+            <span class="badge-count">{{ dashboard()?.trashCount }}</span>
+          }
+        </button>
+      }
+
+      <button
+        type="button"
+        class="nav-tab-item"
         [class.active]="viewMode() === 'pending_profiles'"
         (click)="switchViewMode('pending_profiles')"
       >
-        <i class="fas fa-user-graduate"></i>
+        <i class="fas fa-user-graduate" aria-hidden="true"></i>
         <span>Hồ sơ chờ duyệt</span>
         @if (dashboard()?.stats?.pendingProfiles) {
           <span class="badge-count highlight">{{ dashboard()?.stats?.pendingProfiles }}</span>
         }
       </button>
 
-      <button
-        type="button"
-        class="nav-tab-item"
-        [class.active]="viewMode() === 'audit_logs'"
-        (click)="switchViewMode('audit_logs')"
-      >
-        <i class="fas fa-clock-rotate-left"></i>
-        <span>Lịch sử thay đổi</span>
-        @if (dashboard()?.activities?.length) {
-          <span class="badge-count">{{ dashboard()?.activities?.length }}</span>
-        }
-      </button>
+      @if (canViewAuditLogs()) {
+        <button
+          type="button"
+          class="nav-tab-item"
+          [class.active]="viewMode() === 'audit_logs'"
+          (click)="switchViewMode('audit_logs')"
+        >
+          <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+          <span>Nhật ký hệ thống</span>
+          @if (dashboard()?.activities?.length) {
+            <span class="badge-count">{{ dashboard()?.activities?.length }}</span>
+          }
+        </button>
+      }
     </nav>
   </header>
 
-  <!-- 2. CENTRAL CONTENT AREA (REPLACES FULL WORKSPACE BASED ON ACTIVE MODE) -->
   <main class="ops-main-content">
+    <!-- =================================================================== -->
+    <!-- MÀN HÌNH CHÍNH (MẶC ĐỊNH):                                          -->
+    <!--   1. PHÂN CÔNG CÔNG VIỆC (ƯU TIÊN ĐẦU TRANG)                        -->
+    <!--   2. THÔNG BÁO HỆ THỐNG (PHÍA DƯỚI, GỌN NHẸ & THU GỌN ĐƯỢC)         -->
+    <!-- =================================================================== -->
+    @if (viewMode() === 'workspace') {
+      <div class="ops-workspace-stack">
+        <!-- =============================================================== -->
+        <!-- KHU VỰC 1 (ƯU TIÊN): BẢNG PHÂN CÔNG CÔNG VIỆC                   -->
+        <!-- =============================================================== -->
+        @if (canViewTasks()) {
+          <section class="task-workspace-panel" aria-label="Khu vực phân công công việc">
+            <!-- Panel Header + Inline KPI Strip -->
+            <div class="workspace-panel-header">
+              <div class="panel-title-block">
+                <h2>Danh sách phân công công việc</h2>
+                <div class="task-kpi-strip" aria-label="Thống kê nhanh công việc">
+                  <button
+                    type="button"
+                    class="kpi-chip"
+                    [class.active]="taskQuickFilter === 'all'"
+                    (click)="setTaskQuickFilter('all')"
+                  >
+                    <span>Tất cả</span>
+                    <strong>{{ taskStatsSummary.total }}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    class="kpi-chip"
+                    [class.active]="taskQuickFilter === 'today'"
+                    (click)="setTaskQuickFilter('today')"
+                  >
+                    <span>Hôm nay</span>
+                    <strong>{{ taskStatsSummary.today }}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    class="kpi-chip"
+                    [class.active]="taskQuickFilter === 'incomplete'"
+                    (click)="setTaskQuickFilter('incomplete')"
+                  >
+                    <span>Chưa xong</span>
+                    <strong>{{ taskStatsSummary.incomplete }}</strong>
+                  </button>
+                  @if (taskStatsSummary.overdue > 0) {
+                    <button
+                      type="button"
+                      class="kpi-chip kpi-overdue"
+                      [class.active]="taskQuickFilter === 'overdue'"
+                      (click)="setTaskQuickFilter('overdue')"
+                    >
+                      <span>Quá hạn</span>
+                      <strong>{{ taskStatsSummary.overdue }}</strong>
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    class="kpi-chip kpi-done"
+                    [class.active]="taskQuickFilter === 'hoan_thanh'"
+                    (click)="setTaskQuickFilter('hoan_thanh')"
+                  >
+                    <span>Hoàn thành</span>
+                    <strong>{{ taskStatsSummary.completed }}</strong>
+                  </button>
+                </div>
+              </div>
 
-    <!-- ================================================================= -->
-    <!-- VIEW MODE 1: NOTIFICATIONS FEED                                  -->
-    <!-- ================================================================= -->
+              <!-- View Switcher: Bảng / Theo ngày / Theo tuần -->
+              <div class="schedule-view-switch" role="tablist" aria-label="Chế độ xem lịch công việc">
+                <button
+                  type="button"
+                  role="tab"
+                  [attr.aria-selected]="taskScheduleView === 'list'"
+                  class="view-switch-btn"
+                  [class.active]="taskScheduleView === 'list'"
+                  (click)="setTaskScheduleView('list')"
+                >
+                  <i class="fas fa-table-list" aria-hidden="true"></i>
+                  <span>Danh sách</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  [attr.aria-selected]="taskScheduleView === 'day'"
+                  class="view-switch-btn"
+                  [class.active]="taskScheduleView === 'day'"
+                  (click)="setTaskScheduleView('day')"
+                >
+                  <i class="fas fa-calendar-day" aria-hidden="true"></i>
+                  <span>Theo ngày</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  [attr.aria-selected]="taskScheduleView === 'week'"
+                  class="view-switch-btn"
+                  [class.active]="taskScheduleView === 'week'"
+                  (click)="setTaskScheduleView('week')"
+                >
+                  <i class="fas fa-calendar-week" aria-hidden="true"></i>
+                  <span>Theo tuần</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Toolbar: Quick Filters + Staff Filter + Search -->
+            <div class="task-filter-toolbar">
+              <div class="quick-filter-pills">
+                <button
+                  type="button"
+                  class="q-pill"
+                  [class.active]="taskQuickFilter === 'all'"
+                  (click)="setTaskQuickFilter('all')"
+                >
+                  Tất cả
+                </button>
+                <button
+                  type="button"
+                  class="q-pill"
+                  [class.active]="taskQuickFilter === 'today'"
+                  (click)="setTaskQuickFilter('today')"
+                >
+                  Hôm nay
+                </button>
+                <button
+                  type="button"
+                  class="q-pill"
+                  [class.active]="taskQuickFilter === 'this_week'"
+                  (click)="setTaskQuickFilter('this_week')"
+                >
+                  Tuần này
+                </button>
+                <button
+                  type="button"
+                  class="q-pill"
+                  [class.active]="taskQuickFilter === 'incomplete'"
+                  (click)="setTaskQuickFilter('incomplete')"
+                >
+                  Chưa hoàn thành
+                </button>
+                <button
+                  type="button"
+                  class="q-pill"
+                  [class.active]="taskQuickFilter === 'hoan_thanh'"
+                  (click)="setTaskQuickFilter('hoan_thanh')"
+                >
+                  Đã hoàn thành
+                </button>
+              </div>
+
+              <div class="task-toolbar-right">
+                <div class="staff-filter-wrap">
+                  <select
+                    [(ngModel)]="taskStaffFilter"
+                    (change)="onTaskFilterChange()"
+                    class="task-select"
+                    title="Lọc công việc theo nhân viên"
+                    aria-label="Lọc công việc theo nhân viên"
+                  >
+                    <option value="all">Tất cả nhân viên</option>
+                    <option value="me">Việc của tôi</option>
+                    @for (st of filterStaffOptions; track st.id) {
+                      <option [value]="st.id">
+                        {{ st.name }}{{ !st.isActive ? ' (Đã khóa)' : '' }}
+                      </option>
+                    }
+                  </select>
+                </div>
+
+                <div class="task-search-wrap">
+                  <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                  <input
+                    type="text"
+                    class="task-search-input"
+                    [(ngModel)]="taskSearchQuery"
+                    (ngModelChange)="onTaskFilterChange()"
+                    placeholder="Tìm nội dung hoặc tên nhân viên..."
+                    aria-label="Tìm kiếm công việc theo nội dung hoặc nhân viên"
+                  />
+                  @if (taskSearchQuery) {
+                    <button
+                      type="button"
+                      class="btn-clear-mini"
+                      (click)="taskSearchQuery = ''; onTaskFilterChange()"
+                      title="Xóa tìm kiếm"
+                      aria-label="Xóa từ khóa tìm công việc"
+                    >
+                      <i class="fas fa-xmark" aria-hidden="true"></i>
+                    </button>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <!-- LOADING STATE -->
+            @if (loading()) {
+              <div class="workspace-state-box">
+                <i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
+                <span>Đang tải danh sách phân công công việc...</span>
+              </div>
+            } @else {
+              <!-- =========================================================== -->
+              <!-- VIEW 1A: DANH SÁCH BẢNG PHÂN CÔNG (5 CỘT TỐI GIẢN)         -->
+              <!-- =========================================================== -->
+              @if (taskScheduleView === 'list') {
+                @if (!filteredTasks.length) {
+                  <div class="workspace-state-box empty">
+                    <i class="fas fa-clipboard-list" aria-hidden="true"></i>
+                    <h3>Chưa có công việc nào phù hợp</h3>
+                    <p>
+                      @if (taskQuickFilter !== 'all' || taskStaffFilter !== 'all' || taskSearchQuery) {
+                        Không tìm thấy công việc nào khớp bộ lọc hiện tại.
+                      } @else {
+                        Hệ thống hiện chưa có công việc nào được giao. Hãy tạo công việc đầu tiên cho nhân viên.
+                      }
+                    </p>
+                    <div class="state-actions">
+                      @if (taskQuickFilter !== 'all' || taskStaffFilter !== 'all' || taskSearchQuery) {
+                        <button type="button" class="btn-outline-sm" (click)="resetTaskFilters()">
+                          Đặt lại bộ lọc
+                        </button>
+                      }
+                      @if (canCreateTask()) {
+                        <button type="button" class="btn-primary-sm" (click)="openCreateTaskModal()">
+                          <i class="fas fa-plus" aria-hidden="true"></i> Tạo công việc mới
+                        </button>
+                      }
+                    </div>
+                  </div>
+                } @else {
+                  <!-- Desktop Table -->
+                  <div class="tasks-table-wrap desktop-tasks-view">
+                    <table class="tasks-table" aria-label="Bảng phân công công việc">
+                      <thead>
+                        <tr>
+                          <th class="col-content">Nội dung công việc</th>
+                          <th class="col-assignees">Nhân viên thực hiện</th>
+                          <th class="col-dates">Thời gian</th>
+                          <th class="col-progress">Tiến độ &amp; Trạng thái</th>
+                          <th class="col-actions">Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (task of pagedTasks; track task.id) {
+                          <tr
+                            class="task-row"
+                            [class.is-overdue]="isTaskOverdue(task)"
+                            [class.is-completed]="task.status === 'hoan_thanh'"
+                          >
+                            <!-- Cột 1: Nội dung -->
+                            <td class="col-content">
+                              <div class="task-content-cell">
+                                <button
+                                  type="button"
+                                  class="btn-tick-done"
+                                  [class.checked]="task.status === 'hoan_thanh'"
+                                  [disabled]="!canUpdateTaskProgress(task) || updatingTaskId === task.id"
+                                  (click)="toggleTaskCompletion(task, $event)"
+                                  [title]="task.status === 'hoan_thanh' ? 'Đã hoàn thành - Bấm để mở lại' : 'Đánh dấu hoàn thành ngay'"
+                                  [attr.aria-label]="task.status === 'hoan_thanh' ? 'Mở lại công việc ' + task.title : 'Đánh dấu hoàn thành công việc ' + task.title"
+                                >
+                                  <i [class]="task.status === 'hoan_thanh' ? 'fas fa-circle-check' : 'far fa-circle'" aria-hidden="true"></i>
+                                </button>
+
+                                <div class="task-text-wrap">
+                                  <div class="task-title-line">
+                                    <span class="task-title-text" [class.done]="task.status === 'hoan_thanh'">
+                                      {{ task.title }}
+                                    </span>
+                                  </div>
+                                  @if (task.description) {
+                                    <p class="task-desc-text" [title]="task.description">{{ task.description }}</p>
+                                  }
+                                  @if (task.targetName && task.targetType !== 'general') {
+                                    <div class="task-target-link">
+                                      <i class="fas fa-link" aria-hidden="true"></i>
+                                      <span>Liên kết: {{ task.targetName }}</span>
+                                    </div>
+                                  }
+                                </div>
+                              </div>
+                            </td>
+
+                            <!-- Cột 2: Nhân viên thực hiện (ID liên kết CSDL thực) -->
+                            <td class="col-assignees">
+                              <div class="assignees-list" [title]="getAssigneesTooltip(task.assignees)">
+                                @for (a of (task.assignees || []).slice(0, 2); track a.id) {
+                                  <span class="staff-chip" [class.is-inactive]="!a.isActive || a.isMissing">
+                                    <span class="staff-avatar">{{ getStaffInitials(a.name) }}</span>
+                                    <span class="staff-name">{{ a.name }}</span>
+                                    @if (a.isMissing) {
+                                      <small class="staff-flag">(Đã xóa)</small>
+                                    } @else if (!a.isActive) {
+                                      <small class="staff-flag">(Đã khóa)</small>
+                                    }
+                                  </span>
+                                }
+                                @if (task.assignees.length > 2) {
+                                  <span class="staff-more-badge">+{{ task.assignees.length - 2 }}</span>
+                                }
+                                @if (!task.assignees.length) {
+                                  <span class="staff-chip is-inactive">Chưa phân công</span>
+                                }
+                              </div>
+                            </td>
+
+                            <!-- Cột 3: Thời gian (Ngày bắt đầu -> kết thúc & quá hạn) -->
+                            <td class="col-dates">
+                              <div class="task-date-cell">
+                                <span class="date-range-text">
+                                  <i class="far fa-calendar" aria-hidden="true"></i>
+                                  <span>{{ formatTaskDateRange(task) }}</span>
+                                </span>
+                                @if (!task.endDate || task.endDate === task.startDate) {
+                                  <span class="date-sub-note">Trong ngày</span>
+                                }
+                                @if (isTaskOverdue(task)) {
+                                  <span class="overdue-tag">Quá hạn {{ getTaskOverdueDays(task) }} ngày</span>
+                                } @else if (task.status === 'hoan_thanh' && task.completedAt) {
+                                  <span class="completed-at-note">
+                                    Xong {{ formatShortDate(task.completedAt) }}
+                                  </span>
+                                }
+                              </div>
+                            </td>
+
+                            <!-- Cột 4: Tiến độ & Trạng thái (Cập nhật trực tiếp trên bảng) -->
+                            <td class="col-progress">
+                              <div class="progress-status-cell">
+                                <div class="progress-top-row">
+                                  @if (canUpdateTaskProgress(task)) {
+                                    <select
+                                      class="inline-status-select"
+                                      [ngClass]="getTaskStatusMeta(task.status).badgeClass"
+                                      [ngModel]="task.status"
+                                      (ngModelChange)="quickChangeTaskStatus(task, $event)"
+                                      [disabled]="updatingTaskId === task.id"
+                                      [attr.aria-label]="'Trạng thái công việc ' + task.title"
+                                      title="Đổi trạng thái công việc nhanh"
+                                    >
+                                      <option value="chua_thuc_hien">Chưa thực hiện</option>
+                                      <option value="dang_thuc_hien">Đang thực hiện</option>
+                                      <option value="hoan_thanh">Đã hoàn thành</option>
+                                    </select>
+                                  } @else {
+                                    <span class="status-badge-readonly" [ngClass]="getTaskStatusMeta(task.status).badgeClass">
+                                      {{ getTaskStatusMeta(task.status).label }}
+                                    </span>
+                                  }
+
+                                  <button
+                                    type="button"
+                                    class="progress-pct-btn"
+                                    [disabled]="!canUpdateTaskProgress(task)"
+                                    (click)="toggleInlineProgressEditor(task.id, $event)"
+                                    title="Bấm để cập nhật % tiến độ nhanh"
+                                  >
+                                    {{ task.progressPercent }}%
+                                  </button>
+                                </div>
+
+                                <div
+                                  class="progress-track"
+                                  [class.clickable]="canUpdateTaskProgress(task)"
+                                  (click)="canUpdateTaskProgress(task) && toggleInlineProgressEditor(task.id, $event)"
+                                  title="Tiến độ hoàn thành"
+                                >
+                                  <div
+                                    class="progress-fill"
+                                    [class.fill-done]="task.status === 'hoan_thanh'"
+                                    [class.fill-overdue]="isTaskOverdue(task)"
+                                    [style.width.%]="task.progressPercent"
+                                  ></div>
+                                </div>
+
+                                @if (inlineProgressTaskId === task.id && canUpdateTaskProgress(task)) {
+                                  <div class="inline-pct-presets" (click)="$event.stopPropagation()">
+                                    @for (pct of [0, 25, 50, 75, 100]; track pct) {
+                                      <button
+                                        type="button"
+                                        class="pct-step-btn"
+                                        [class.active]="task.progressPercent === pct"
+                                        (click)="quickSetTaskProgress(task, pct, $event)"
+                                      >
+                                        {{ pct }}%
+                                      </button>
+                                    }
+                                  </div>
+                                }
+                              </div>
+                            </td>
+
+                            <!-- Cột 5: Thao tác -->
+                            <td class="col-actions">
+                              <div class="task-row-actions">
+                                @if (canManageTaskDetails() || canAssignTasks()) {
+                                  <button
+                                    type="button"
+                                    class="btn-tbl-act"
+                                    (click)="openEditTaskModal(task, $event)"
+                                    title="Chỉnh sửa nội dung, nhân viên, thời gian"
+                                    aria-label="Chỉnh sửa công việc"
+                                  >
+                                    <i class="fas fa-pen" aria-hidden="true"></i>
+                                  </button>
+                                }
+                                @if (canDeleteTask(task)) {
+                                  <button
+                                    type="button"
+                                    class="btn-tbl-act act-danger"
+                                    [disabled]="deletingTaskId === task.id"
+                                    (click)="confirmDeleteTask(task, $event)"
+                                    title="Xóa công việc"
+                                    aria-label="Xóa công việc"
+                                  >
+                                    <i class="fas fa-trash-can" aria-hidden="true"></i>
+                                  </button>
+                                }
+                              </div>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <!-- Mobile Cards View <= 960px -->
+                  <div class="mobile-tasks-list">
+                    @for (task of pagedTasks; track task.id) {
+                      <article
+                        class="mobile-task-card"
+                        [class.is-overdue]="isTaskOverdue(task)"
+                        [class.is-completed]="task.status === 'hoan_thanh'"
+                      >
+                        <div class="mobile-task-top">
+                          <button
+                            type="button"
+                            class="btn-tick-done"
+                            [class.checked]="task.status === 'hoan_thanh'"
+                            [disabled]="!canUpdateTaskProgress(task)"
+                            (click)="toggleTaskCompletion(task, $event)"
+                            [attr.aria-label]="'Cập nhật hoàn thành ' + task.title"
+                          >
+                            <i [class]="task.status === 'hoan_thanh' ? 'fas fa-circle-check' : 'far fa-circle'" aria-hidden="true"></i>
+                          </button>
+                          <div class="mobile-task-main">
+                            <h3 class="task-title-text" [class.done]="task.status === 'hoan_thanh'">
+                              {{ task.title }}
+                            </h3>
+                            @if (task.description) {
+                              <p class="task-desc-text">{{ task.description }}</p>
+                            }
+                          </div>
+                        </div>
+
+                        <div class="mobile-task-meta">
+                          <div class="assignees-list">
+                            @for (a of task.assignees; track a.id) {
+                              <span class="staff-chip" [class.is-inactive]="!a.isActive || a.isMissing">
+                                <span class="staff-avatar">{{ getStaffInitials(a.name) }}</span>
+                                <span class="staff-name">{{ a.name }}</span>
+                                @if (!a.isActive || a.isMissing) {
+                                  <small class="staff-flag">({{ a.isMissing ? 'Đã xóa' : 'Đã khóa' }})</small>
+                                }
+                              </span>
+                            }
+                          </div>
+                          <div class="mobile-date-line">
+                            <span><i class="far fa-calendar" aria-hidden="true"></i> {{ formatTaskDateRange(task) }}</span>
+                            @if (isTaskOverdue(task)) {
+                              <span class="overdue-tag">Quá hạn {{ getTaskOverdueDays(task) }} ngày</span>
+                            }
+                          </div>
+                        </div>
+
+                        <div class="mobile-task-progress">
+                          @if (canUpdateTaskProgress(task)) {
+                            <select
+                              class="inline-status-select"
+                              [ngClass]="getTaskStatusMeta(task.status).badgeClass"
+                              [ngModel]="task.status"
+                              (ngModelChange)="quickChangeTaskStatus(task, $event)"
+                              [attr.aria-label]="'Trạng thái ' + task.title"
+                            >
+                              <option value="chua_thuc_hien">Chưa thực hiện</option>
+                              <option value="dang_thuc_hien">Đang thực hiện</option>
+                              <option value="hoan_thanh">Đã hoàn thành</option>
+                            </select>
+                          } @else {
+                            <span class="status-badge-readonly" [ngClass]="getTaskStatusMeta(task.status).badgeClass">
+                              {{ getTaskStatusMeta(task.status).label }}
+                            </span>
+                          }
+                          <div class="mobile-bar-wrap">
+                            <div class="progress-track">
+                              <div
+                                class="progress-fill"
+                                [class.fill-done]="task.status === 'hoan_thanh'"
+                                [class.fill-overdue]="isTaskOverdue(task)"
+                                [style.width.%]="task.progressPercent"
+                              ></div>
+                            </div>
+                            <span>{{ task.progressPercent }}%</span>
+                          </div>
+                          <div class="task-row-actions">
+                            @if (canManageTaskDetails() || canAssignTasks()) {
+                              <button
+                                type="button"
+                                class="btn-tbl-act"
+                                (click)="openEditTaskModal(task, $event)"
+                                aria-label="Sửa công việc"
+                              >
+                                <i class="fas fa-pen" aria-hidden="true"></i>
+                              </button>
+                            }
+                            @if (canDeleteTask(task)) {
+                              <button
+                                type="button"
+                                class="btn-tbl-act act-danger"
+                                (click)="confirmDeleteTask(task, $event)"
+                                aria-label="Xóa công việc"
+                              >
+                                <i class="fas fa-trash-can" aria-hidden="true"></i>
+                              </button>
+                            }
+                          </div>
+                        </div>
+                      </article>
+                    }
+                  </div>
+
+                  @if (filteredTasks.length > pageSize) {
+                    <div class="tasks-pagination-footer">
+                      <app-admin-pagination
+                        [currentPage]="tasksPage"
+                        [pageSize]="pageSize"
+                        [totalItems]="filteredTasks.length"
+                        [disabled]="loading()"
+                        itemLabel="công việc"
+                        (pageChange)="onTasksPageChange($event)"
+                      ></app-admin-pagination>
+                    </div>
+                  }
+                }
+              }
+
+              <!-- =========================================================== -->
+              <!-- VIEW 1B: CHẾ ĐỘ XEM THEO NGÀY (NHÂN VIÊN LÀM GÌ HÔM NAY)    -->
+              <!-- =========================================================== -->
+              @if (taskScheduleView === 'day') {
+                <div class="schedule-toolbar-bar">
+                  <div class="date-navigator">
+                    <button type="button" class="btn-nav-step" (click)="shiftSelectedDay(-1)" title="Ngày hôm trước" aria-label="Ngày hôm trước">
+                      <i class="fas fa-chevron-left" aria-hidden="true"></i>
+                    </button>
+                    <input
+                      type="date"
+                      class="date-picker-input"
+                      [(ngModel)]="selectedDayDate"
+                      aria-label="Chọn ngày cần xem công việc"
+                    />
+                    <button type="button" class="btn-nav-step" (click)="shiftSelectedDay(1)" title="Ngày hôm sau" aria-label="Ngày hôm sau">
+                      <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn-today-jump" (click)="goToTodayDay()">
+                      Hôm nay
+                    </button>
+                  </div>
+
+                  <div class="schedule-summary-right">
+                    <span><strong>{{ dayViewTasks.length }}</strong> việc trong ngày {{ formatFullDate(selectedDayDate) }}</span>
+                    @if (canCreateTask()) {
+                      <button type="button" class="btn-outline-sm" (click)="openCreateTaskModal(selectedDayDate)">
+                        <i class="fas fa-plus" aria-hidden="true"></i> Thêm việc ngày này
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                @if (!dayViewTasks.length) {
+                  <div class="workspace-state-box empty">
+                    <i class="far fa-calendar-check" aria-hidden="true"></i>
+                    <h3>Không có công việc nào trong ngày {{ formatFullDate(selectedDayDate) }}</h3>
+                    <p>Các công việc có ngày bắt đầu/kết thúc trùng ngày này sẽ tự động hiển thị tại đây.</p>
+                  </div>
+                } @else {
+                  <div class="day-groups-grid">
+                    @for (group of dayViewGroupedByStaff; track group.staffId) {
+                      <div class="day-staff-card">
+                        <div class="day-staff-head">
+                          <div class="staff-chip-lg">
+                            <span class="staff-avatar">{{ getStaffInitials(group.staffName) }}</span>
+                            <div>
+                              <strong>{{ group.staffName }}</strong>
+                              @if (!group.isActive) {
+                                <small class="text-muted"> (Ngừng hoạt động)</small>
+                              }
+                            </div>
+                          </div>
+                          <span class="group-count-pill">{{ group.tasks.length }} việc</span>
+                        </div>
+
+                        <div class="day-tasks-stack">
+                          @for (task of group.tasks; track task.id) {
+                            <div
+                              class="day-task-item"
+                              [class.is-overdue]="isTaskOverdue(task)"
+                              [class.is-completed]="task.status === 'hoan_thanh'"
+                            >
+                              <button
+                                type="button"
+                                class="btn-tick-done"
+                                [class.checked]="task.status === 'hoan_thanh'"
+                                [disabled]="!canUpdateTaskProgress(task)"
+                                (click)="toggleTaskCompletion(task, $event)"
+                                [attr.aria-label]="'Hoàn thành ' + task.title"
+                              >
+                                <i [class]="task.status === 'hoan_thanh' ? 'fas fa-circle-check' : 'far fa-circle'" aria-hidden="true"></i>
+                              </button>
+
+                              <div class="day-task-body" (click)="openEditTaskModal(task, $event)">
+                                <div class="day-task-title" [class.done]="task.status === 'hoan_thanh'">
+                                  {{ task.title }}
+                                </div>
+                                <div class="day-task-sub">
+                                  <span>{{ formatTaskDateRange(task) }}</span>
+                                  <span>·</span>
+                                  <span>{{ getTaskStatusMeta(task.status).label }} ({{ task.progressPercent }}%)</span>
+                                  @if (isTaskOverdue(task)) {
+                                    <span class="overdue-tag">Quá hạn</span>
+                                  }
+                                </div>
+                              </div>
+
+                              @if (canManageTaskDetails() || canAssignTasks()) {
+                                <button
+                                  type="button"
+                                  class="btn-tbl-act"
+                                  (click)="openEditTaskModal(task, $event)"
+                                  title="Chỉnh sửa"
+                                  aria-label="Chỉnh sửa công việc"
+                                >
+                                  <i class="fas fa-pen" aria-hidden="true"></i>
+                                </button>
+                              }
+                            </div>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
+              }
+
+              <!-- =========================================================== -->
+              <!-- VIEW 1C: CHẾ ĐỘ XEM THEO TUẦN (THỨ 2 ĐẾN CHỦ NHẬT)          -->
+              <!-- =========================================================== -->
+              @if (taskScheduleView === 'week') {
+                <div class="schedule-toolbar-bar">
+                  <div class="date-navigator">
+                    <button type="button" class="btn-nav-step" (click)="shiftSelectedWeek(-1)" title="Tuần trước" aria-label="Tuần trước">
+                      <i class="fas fa-chevron-left" aria-hidden="true"></i>
+                    </button>
+                    <span class="week-range-label">Tuần: {{ weekRangeLabel }}</span>
+                    <button type="button" class="btn-nav-step" (click)="shiftSelectedWeek(1)" title="Tuần sau" aria-label="Tuần sau">
+                      <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn-today-jump" (click)="goToCurrentWeek()">
+                      Tuần này
+                    </button>
+                  </div>
+                </div>
+
+                <div class="week-grid-board">
+                  @for (col of weekViewColumns; track col.dateStr) {
+                    <div class="week-day-col" [class.is-today]="col.isToday">
+                      <div class="week-col-header">
+                        <div class="week-col-day">
+                          <strong>{{ col.dayName }}</strong>
+                          <span>{{ col.dateLabel }}</span>
+                        </div>
+                        @if (canCreateTask()) {
+                          <button
+                            type="button"
+                            class="btn-week-add"
+                            (click)="openCreateTaskModal(col.dateStr)"
+                            [title]="'Giao việc cho ngày ' + col.dateLabel"
+                            [attr.aria-label]="'Thêm công việc ngày ' + col.dateLabel"
+                          >
+                            <i class="fas fa-plus" aria-hidden="true"></i>
+                          </button>
+                        }
+                      </div>
+
+                      <div class="week-col-body">
+                        @if (!col.tasks.length) {
+                          <div class="week-col-empty">Trống</div>
+                        } @else {
+                          @for (task of col.tasks; track task.id) {
+                            <div
+                              class="week-task-chip"
+                              [class.is-done]="task.status === 'hoan_thanh'"
+                              [class.is-overdue]="isTaskOverdue(task)"
+                              (click)="canManageTaskDetails() || canAssignTasks() ? openEditTaskModal(task, $event) : toggleTaskCompletion(task, $event)"
+                            >
+                              <div class="week-chip-top">
+                                <span class="week-chip-status" [ngClass]="getTaskStatusMeta(task.status).badgeClass">
+                                  {{ task.progressPercent }}%
+                                </span>
+                                <span class="week-chip-dates">{{ formatTaskDateRange(task) }}</span>
+                              </div>
+                              <div class="week-chip-title" [class.done]="task.status === 'hoan_thanh'">
+                                {{ task.title }}
+                              </div>
+                              <div class="week-chip-staff">
+                                <i class="far fa-user" aria-hidden="true"></i>
+                                <span>{{ task.assignedToName }}</span>
+                              </div>
+                            </div>
+                          }
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            }
+          </section>
+        }
+
+        <!-- =============================================================== -->
+        <!-- KHU VỰC 2 (PHỤ, GỌN NHẸ): THÔNG BÁO HỆ THỐNG                   -->
+        <!-- =============================================================== -->
+        <section class="compact-notifications-panel" aria-label="Thông báo hệ thống khác">
+          <div class="compact-notif-header">
+            <div class="compact-title-group">
+              <i class="fas fa-bell" aria-hidden="true"></i>
+              <h3>Thông báo hệ thống</h3>
+              @if (dashboard()?.unreadCount) {
+                <span class="compact-unread-count">{{ dashboard()?.unreadCount }} chưa đọc</span>
+              }
+            </div>
+
+            <div class="compact-header-actions">
+              @if (dashboard()?.unreadCount && canMarkNotificationsRead()) {
+                <button type="button" class="btn-compact-link" (click)="markAllAsRead()">
+                  Đã đọc hết
+                </button>
+              }
+              <button
+                type="button"
+                class="btn-compact-link"
+                (click)="switchViewMode('feed')"
+              >
+                Mở toàn bộ ({{ dashboard()?.total || 0 }})
+              </button>
+              <button
+                type="button"
+                class="btn-collapse-toggle"
+                (click)="toggleCompactNotifications()"
+                [attr.aria-expanded]="!notificationsCollapsed()"
+                title="Thu gọn hoặc mở rộng khu vực thông báo phụ"
+              >
+                <span>{{ notificationsCollapsed() ? 'Mở rộng' : 'Thu gọn' }}</span>
+                <i [class]="notificationsCollapsed() ? 'fas fa-chevron-down' : 'fas fa-chevron-up'" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+
+          @if (!notificationsCollapsed()) {
+            <div class="compact-notif-filters">
+              <button type="button" class="c-chip" [class.active]="compactNotifCategory === 'all'" (click)="compactNotifCategory = 'all'">Tất cả</button>
+              <button type="button" class="c-chip" [class.active]="compactNotifCategory === 'unread'" (click)="compactNotifCategory = 'unread'">Chưa đọc</button>
+              <button type="button" class="c-chip" [class.active]="compactNotifCategory === 'students'" (click)="compactNotifCategory = 'students'">Học viên</button>
+              <button type="button" class="c-chip" [class.active]="compactNotifCategory === 'orders'" (click)="compactNotifCategory = 'orders'">Đơn hàng</button>
+              <button type="button" class="c-chip" [class.active]="compactNotifCategory === 'tasks'" (click)="compactNotifCategory = 'tasks'">Công việc</button>
+              <button type="button" class="c-chip" [class.active]="compactNotifCategory === 'system'" (click)="compactNotifCategory = 'system'">Hệ thống</button>
+            </div>
+
+            @if (!compactNotifications.length) {
+              <div class="compact-notif-empty">
+                Không có thông báo mới trong mục này.
+              </div>
+            } @else {
+              <ul class="compact-notif-list">
+                @for (item of compactNotifications; track item.id) {
+                  <li
+                    class="compact-notif-row"
+                    [class.is-unread]="!item.isRead"
+                    (click)="openNotificationDetail(item)"
+                  >
+                    <span class="unread-indicator" [class.visible]="!item.isRead" aria-hidden="true"></span>
+                    <span class="compact-cat-tag">{{ getCategoryMeta(item.category).label }}</span>
+                    <div class="compact-notif-text">
+                      <strong>{{ item.title }}</strong>
+                      <span>{{ item.message }}</span>
+                    </div>
+                    <time class="compact-notif-time">{{ timeAgo(item.createdAt) }}</time>
+                    <div class="compact-row-actions" (click)="$event.stopPropagation()">
+                      @if (item.target.type && item.target.type !== 'system' && item.target.type !== 'task') {
+                        <button
+                          type="button"
+                          class="btn-mini-open"
+                          (click)="navigateToTarget(item, $event)"
+                          title="Mở trang liên quan"
+                        >
+                          Mở
+                        </button>
+                      }
+                      @if (canMarkNotificationsRead()) {
+                        <button
+                          type="button"
+                          class="btn-mini-icon"
+                          (click)="toggleMarkRead(item, $event)"
+                          [title]="item.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'"
+                          aria-label="Đổi trạng thái đọc"
+                        >
+                          <i [class]="item.isRead ? 'far fa-envelope' : 'fas fa-check'" aria-hidden="true"></i>
+                        </button>
+                      }
+                      @if (canDeleteNotifications()) {
+                        <button
+                          type="button"
+                          class="btn-mini-icon danger"
+                          (click)="moveToTrash(item, $event)"
+                          title="Đưa vào thùng rác"
+                          aria-label="Xóa thông báo vào thùng rác"
+                        >
+                          <i class="fas fa-trash-can" aria-hidden="true"></i>
+                        </button>
+                      }
+                    </div>
+                  </li>
+                }
+              </ul>
+            }
+          }
+        </section>
+      </div>
+    }
+
+    <!-- =================================================================== -->
+    <!-- VIEW MODE: FULL NOTIFICATIONS FEED                                  -->
+    <!-- =================================================================== -->
     @if (viewMode() === 'feed') {
       <div class="ops-feed-view">
-        <!-- Sub-filter bar -->
         <div class="feed-filter-bar">
           <div class="filter-categories-scroll">
             <button
@@ -160,7 +998,7 @@
               [class.active]="activeTab === 'unread'"
               (click)="selectTab('unread')"
             >
-              <i class="fas fa-circle-dot"></i>
+              <i class="fas fa-circle-dot" aria-hidden="true"></i>
               <span>Chưa đọc</span>
               @if (dashboard()?.unreadCount) {
                 <span class="chip-badge red">{{ dashboard()?.unreadCount }}</span>
@@ -169,32 +1007,12 @@
 
             <button
               type="button"
-              class="cat-chip priority-high"
-              [class.active]="selectedPriority === 'high'"
-              (click)="selectPriority(selectedPriority === 'high' ? 'all' : 'high')"
-            >
-              <i class="fas fa-circle-exclamation"></i>
-              <span>Khẩn cấp</span>
-            </button>
-
-            <button
-              type="button"
               class="cat-chip"
               [class.active]="activeTab === 'students'"
               (click)="selectTab('students')"
             >
-              <i class="fas fa-user-graduate"></i>
+              <i class="fas fa-user-graduate" aria-hidden="true"></i>
               <span>Học viên</span>
-            </button>
-
-            <button
-              type="button"
-              class="cat-chip"
-              [class.active]="activeTab === 'documents'"
-              (click)="selectTab('documents')"
-            >
-              <i class="fas fa-file-pdf"></i>
-              <span>Tài liệu & PDF</span>
             </button>
 
             <button
@@ -203,7 +1021,7 @@
               [class.active]="activeTab === 'orders'"
               (click)="selectTab('orders')"
             >
-              <i class="fas fa-briefcase"></i>
+              <i class="fas fa-briefcase" aria-hidden="true"></i>
               <span>Đơn hàng</span>
             </button>
 
@@ -213,40 +1031,39 @@
               [class.active]="activeTab === 'tasks'"
               (click)="selectTab('tasks')"
             >
-              <i class="fas fa-list-check"></i>
-              <span>Nhiệm vụ</span>
+              <i class="fas fa-list-check" aria-hidden="true"></i>
+              <span>Công việc</span>
             </button>
 
             <button
               type="button"
               class="cat-chip"
-              [class.active]="activeTab === 'staff'"
-              (click)="selectTab('staff')"
+              [class.active]="activeTab === 'system'"
+              (click)="selectTab('system')"
             >
-              <i class="fas fa-users-gear"></i>
-              <span>Nhân sự</span>
+              <i class="fas fa-shield-halved" aria-hidden="true"></i>
+              <span>Hệ thống</span>
             </button>
           </div>
 
-          <!-- Search box -->
           <div class="feed-search-box">
-            <i class="fas fa-magnifying-glass search-icon"></i>
+            <i class="fas fa-magnifying-glass search-icon" aria-hidden="true"></i>
             <input
               type="text"
               class="search-input"
               placeholder="Tìm thông báo, người gửi, mã số..."
               [(ngModel)]="searchQuery"
               (keydown.enter)="onSearchSubmit()"
+              aria-label="Tìm kiếm thông báo"
             />
             @if (searchQuery) {
-              <button type="button" class="btn-clear-search" (click)="clearSearch()" title="Xóa tìm kiếm">
-                <i class="fas fa-xmark"></i>
+              <button type="button" class="btn-clear-search" (click)="clearSearch()" title="Xóa tìm kiếm" aria-label="Xóa tìm kiếm thông báo">
+                <i class="fas fa-xmark" aria-hidden="true"></i>
               </button>
             }
           </div>
         </div>
 
-        <!-- Batch Action Toolbar -->
         @if (selectedNotificationIds().size > 0) {
           <div class="ops-bulk-toolbar">
             <div class="bulk-select-all">
@@ -255,67 +1072,45 @@
                 id="selectAllInbox"
                 [checked]="isAllSelectedOnPage()"
                 (change)="toggleSelectAllOnPage()"
+                aria-label="Chọn tất cả thông báo trang này"
               />
-              <label for="selectAllInbox">Chọn tất cả trên trang này</label>
+              <label for="selectAllInbox">Chọn tất cả trang này</label>
             </div>
             <div class="bulk-selected-count">
               Đã chọn <strong>{{ selectedNotificationIds().size }}</strong> thông báo
             </div>
             <div class="bulk-actions-group">
-              <button
-                type="button"
-                class="btn-bulk btn-bulk-trash"
-                (click)="bulkMoveToTrash()"
-                title="Đưa các thông báo đã chọn vào thùng rác"
-              >
-                <i class="fas fa-trash-can"></i>
-                <span>Đưa vào thùng rác</span>
-              </button>
-
-              <button
-                type="button"
-                class="btn-bulk btn-bulk-read"
-                (click)="bulkMarkAsRead()"
-                title="Đánh dấu các thông báo đã chọn là đã đọc"
-              >
-                <i class="fas fa-check-double"></i>
-                <span>Đánh dấu đã đọc</span>
-              </button>
-
-              <button
-                type="button"
-                class="btn-bulk btn-bulk-clear"
-                (click)="clearSelection()"
-                title="Bỏ chọn toàn bộ"
-              >
-                <i class="fas fa-xmark"></i>
+              @if (canDeleteNotifications()) {
+                <button type="button" class="btn-bulk btn-bulk-trash" (click)="bulkMoveToTrash()">
+                  <i class="fas fa-trash-can" aria-hidden="true"></i>
+                  <span>Đưa vào thùng rác</span>
+                </button>
+              }
+              @if (canMarkNotificationsRead()) {
+                <button type="button" class="btn-bulk btn-bulk-read" (click)="bulkMarkAsRead()">
+                  <i class="fas fa-check-double" aria-hidden="true"></i>
+                  <span>Đánh dấu đã đọc</span>
+                </button>
+              }
+              <button type="button" class="btn-bulk btn-bulk-clear" (click)="clearSelection()">
+                <i class="fas fa-xmark" aria-hidden="true"></i>
                 <span>Bỏ chọn</span>
               </button>
             </div>
           </div>
         }
 
-        <!-- Feed List -->
         <div class="feed-items-container">
           @if (loading()) {
             <div class="feed-state-box loading">
-              <i class="fas fa-circle-notch fa-spin"></i>
+              <i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
               <span>Đang tải thông báo từ máy chủ...</span>
             </div>
           } @else if (!dashboard()?.notifications?.length) {
             <div class="feed-state-box empty">
-              <div class="empty-icon-circle"><i class="fas fa-inbox"></i></div>
+              <div class="empty-icon-circle"><i class="fas fa-inbox" aria-hidden="true"></i></div>
               <h3>Không có thông báo nào</h3>
               <p>Hiện tại không có thông báo mới hoặc bộ lọc không khớp với kết quả nào.</p>
-              @if (activeTab !== 'all' || selectedPriority !== 'all' || searchQuery) {
-                <button
-                  type="button"
-                  class="btn-reset-filters"
-                  (click)="activeTab = 'all'; selectedPriority = 'all'; clearSearch()"
-                >
-                  Xóa bộ lọc & xem tất cả
-                </button>
-              }
             </div>
           } @else {
             <div class="notif-cards-list">
@@ -323,91 +1118,44 @@
                 <article
                   class="notif-card"
                   [class.is-unread]="!item.isRead"
-                  [class.is-urgent]="item.priority === 'high'"
                   [class.is-selected]="isSelected(item.id)"
                   (click)="openNotificationDetail(item)"
                   tabindex="0"
                   role="button"
                 >
-                  <!-- Card Selection Checkbox -->
                   <div class="notif-card-checkbox" (click)="$event.stopPropagation()">
                     <input
                       type="checkbox"
                       [checked]="isSelected(item.id)"
                       (change)="toggleSelect(item.id, $event)"
+                      [attr.aria-label]="'Chọn thông báo ' + item.title"
                       title="Chọn thông báo"
                     />
                   </div>
 
-                  <!-- Left: Icon & Unread Indicator -->
                   <div class="notif-card-icon-col">
                     <div class="icon-avatar" [class]="getCategoryMeta(item.category).badgeClass">
-                      <i [class]="getCategoryMeta(item.category).icon"></i>
+                      <i [class]="getCategoryMeta(item.category).icon" aria-hidden="true"></i>
                     </div>
                     @if (!item.isRead) {
                       <span class="unread-dot" title="Chưa đọc"></span>
                     }
                   </div>
 
-                  <!-- Center: Main details -->
                   <div class="notif-card-body">
                     <div class="notif-card-meta">
                       <span class="pill-category" [class]="getCategoryMeta(item.category).badgeClass">
                         {{ getCategoryMeta(item.category).label }}
                       </span>
-
-                      @if (item.priority !== 'low') {
-                        <span class="pill-priority" [class]="getPriorityMeta(item.priority).badgeClass">
-                          <i [class]="getPriorityMeta(item.priority).icon"></i>
-                          <span>{{ getPriorityMeta(item.priority).label }}</span>
-                        </span>
-                      }
-
                       <time class="notif-timestamp" [title]="item.createdAt">
-                        <i class="far fa-clock"></i> {{ timeAgo(item.createdAt) }}
+                        {{ timeAgo(item.createdAt) }}
                       </time>
                     </div>
-
                     <h2 class="notif-card-title">{{ item.title }}</h2>
                     <p class="notif-card-desc">{{ item.message }}</p>
-
-                    <!-- Meta Tags (Actor, Target) -->
-                    <div class="notif-card-tags">
-                      @if (item.actor.name) {
-                        <span class="tag-chip actor">
-                          <i class="fas fa-user-circle"></i>
-                          <span>Thực hiện: <strong>{{ item.actor.name }}</strong></span>
-                        </span>
-                      }
-
-                      @if (item.target.name) {
-                        <span class="tag-chip target">
-                          <i class="fas fa-bullseye"></i>
-                          <span>Đối tượng: <strong>{{ item.target.name }}</strong></span>
-                        </span>
-                      }
-
-                      @if (item.target.code) {
-                        <span class="tag-chip code">
-                          <i class="fas fa-barcode"></i>
-                          <span>{{ item.target.code }}</span>
-                        </span>
-                      }
-                    </div>
                   </div>
 
-                  <!-- Right: Actions -->
                   <div class="notif-card-actions" (click)="$event.stopPropagation()">
-                    <button
-                      type="button"
-                      class="btn-card-action view"
-                      (click)="openNotificationDetail(item)"
-                      title="Xem chi tiết thông báo"
-                    >
-                      <span>Chi tiết</span>
-                      <i class="fas fa-chevron-right"></i>
-                    </button>
-
                     @if (item.target.type && item.target.type !== 'system') {
                       <button
                         type="button"
@@ -415,28 +1163,32 @@
                         (click)="navigateToTarget(item, $event)"
                         title="Đi thẳng tới mục cần xử lý"
                       >
-                        <i class="fas fa-arrow-up-right-from-square"></i>
+                        <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
                         <span>Xử lý</span>
                       </button>
                     }
-
-                    <button
-                      type="button"
-                      class="btn-card-action toggle-read"
-                      (click)="toggleMarkRead(item, $event)"
-                      [title]="item.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'"
-                    >
-                      <i [class]="item.isRead ? 'fas fa-envelope' : 'fas fa-check'"></i>
-                    </button>
-
-                    <button
-                      type="button"
-                      class="btn-card-action btn-move-trash"
-                      (click)="moveToTrash(item, $event)"
-                      title="Đưa vào thùng rác (lưu 30 ngày)"
-                    >
-                      <i class="fas fa-trash-can"></i>
-                    </button>
+                    @if (canMarkNotificationsRead()) {
+                      <button
+                        type="button"
+                        class="btn-card-action toggle-read"
+                        (click)="toggleMarkRead(item, $event)"
+                        [title]="item.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'"
+                        aria-label="Đánh dấu đọc hoặc chưa đọc"
+                      >
+                        <i [class]="item.isRead ? 'fas fa-envelope' : 'fas fa-check'" aria-hidden="true"></i>
+                      </button>
+                    }
+                    @if (canDeleteNotifications()) {
+                      <button
+                        type="button"
+                        class="btn-card-action btn-move-trash"
+                        (click)="moveToTrash(item, $event)"
+                        title="Đưa vào thùng rác (lưu 30 ngày)"
+                        aria-label="Đưa thông báo vào thùng rác"
+                      >
+                        <i class="fas fa-trash-can" aria-hidden="true"></i>
+                      </button>
+                    }
                   </div>
                 </article>
               }
@@ -455,164 +1207,102 @@
       </div>
     }
 
-    <!-- ================================================================= -->
-    <!-- VIEW MODE 2: NOTIFICATION DETAIL (FULL WIDTH, DEDICATED VIEW)    -->
-    <!-- ================================================================= -->
+    <!-- =================================================================== -->
+    <!-- VIEW MODE: NOTIFICATION DETAIL                                      -->
+    <!-- =================================================================== -->
     @if (viewMode() === 'detail' && selectedNotification()) {
       <div class="ops-detail-view">
-        <!-- Top Nav Bar -->
         <div class="detail-top-nav">
-          <button type="button" class="btn-back-to-feed" (click)="backToFeed()">
-            <i class="fas fa-arrow-left"></i>
-            <span>Quay lại danh sách thông báo</span>
+          <button type="button" class="btn-back-to-feed" (click)="backToWorkspace()">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i>
+            <span>Quay lại Phân công &amp; Tổng quan</span>
           </button>
 
           <div class="detail-top-meta">
             <span class="status-indicator-chip" [class.read]="selectedNotification()?.isRead">
-              <i [class]="selectedNotification()?.isRead ? 'fas fa-check-circle' : 'fas fa-circle-dot'"></i>
-              <span>{{ selectedNotification()?.isRead ? 'Đã xem' : 'Chưa đọc' }}</span>
+              {{ selectedNotification()?.isRead ? 'Đã xem' : 'Chưa đọc' }}
             </span>
-
-            <span class="detail-time-chip">
-              <i class="far fa-clock"></i>
-              <span>{{ selectedNotification()?.createdAt }}</span>
-            </span>
+            <span class="detail-time-chip">{{ selectedNotification()?.createdAt }}</span>
           </div>
         </div>
 
-        <!-- Detail Main Card -->
         <article class="detail-main-card">
           <header class="detail-card-header">
             <div class="detail-card-pills">
               <span class="pill-category" [class]="getCategoryMeta(selectedNotification()!.category).badgeClass">
-                <i [class]="getCategoryMeta(selectedNotification()!.category).icon"></i>
                 {{ getCategoryMeta(selectedNotification()!.category).label }}
               </span>
-
-              <span class="pill-priority" [class]="getPriorityMeta(selectedNotification()!.priority).badgeClass">
-                <i [class]="getPriorityMeta(selectedNotification()!.priority).icon"></i>
-                <span>{{ getPriorityMeta(selectedNotification()!.priority).label }}</span>
-              </span>
-
-              <span class="pill-event-type">
-                <code>{{ selectedNotification()!.eventType }}</code>
-              </span>
             </div>
-
             <h1 class="detail-title">{{ selectedNotification()!.title }}</h1>
           </header>
 
-          <!-- Message Body -->
           <div class="detail-message-box">
             <p>{{ selectedNotification()!.message }}</p>
           </div>
 
-          <!-- Metadata Grid -->
           <div class="detail-metadata-grid">
             <div class="meta-item">
-              <span class="meta-label"><i class="fas fa-user-circle"></i> Người thực hiện</span>
-              <strong class="meta-value">{{ selectedNotification()!.actor.name || 'Hệ thống tự động' }}</strong>
-              <small class="meta-sub">{{ selectedNotification()!.actor.role || 'Hệ thống' }}</small>
+              <span class="meta-label">Người thực hiện</span>
+              <strong class="meta-value">{{ selectedNotification()!.actor.name || 'Hệ thống' }}</strong>
             </div>
-
             <div class="meta-item">
-              <span class="meta-label"><i class="fas fa-bullseye"></i> Đối tượng liên quan</span>
+              <span class="meta-label">Đối tượng liên quan</span>
               <strong class="meta-value">{{ selectedNotification()!.target.name || 'Không xác định' }}</strong>
-              @if (selectedNotification()!.target.code) {
-                <small class="meta-sub">Mã: {{ selectedNotification()!.target.code }}</small>
-              }
             </div>
-
             <div class="meta-item">
-              <span class="meta-label"><i class="fas fa-folder-tree"></i> Phân loại sự kiện</span>
-              <strong class="meta-value">{{ getCategoryMeta(selectedNotification()!.category).label }}</strong>
-              <small class="meta-sub">Loại đối tượng: {{ selectedNotification()!.target.type }}</small>
-            </div>
-
-            <div class="meta-item">
-              <span class="meta-label"><i class="far fa-calendar-check"></i> Thời gian ghi nhận</span>
-              <strong class="meta-value">{{ selectedNotification()!.createdAt }}</strong>
-              <small class="meta-sub">{{ timeAgo(selectedNotification()!.createdAt) }}</small>
+              <span class="meta-label">Thời gian</span>
+              <strong class="meta-value">{{ selectedNotification()!.createdAt }} ({{ timeAgo(selectedNotification()!.createdAt) }})</strong>
             </div>
           </div>
 
-          <!-- Action Buttons Bar -->
           <div class="detail-actions-bar">
             @if (selectedNotification()!.target.type && selectedNotification()!.target.type !== 'system') {
-              <button
-                type="button"
-                class="btn-detail-cta"
-                (click)="navigateToTarget(selectedNotification()!)"
-              >
-                <i class="fas fa-arrow-up-right-from-square"></i>
-                <span>Xử lý ngay (Đi tới {{ selectedNotification()!.target.name }})</span>
+              <button type="button" class="btn-detail-cta" (click)="navigateToTarget(selectedNotification()!)">
+                <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                <span>Đi tới {{ selectedNotification()!.target.name || 'mục liên quan' }}</span>
               </button>
             }
-
-            <button
-              type="button"
-              class="btn-detail-secondary"
-              (click)="toggleMarkRead(selectedNotification()!)"
-            >
-              <i [class]="selectedNotification()!.isRead ? 'fas fa-envelope' : 'fas fa-check'"></i>
-              <span>{{ selectedNotification()!.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc' }}</span>
-            </button>
-
-            <button
-              type="button"
-              class="btn-detail-delete"
-              (click)="moveToTrash(selectedNotification()!)"
-            >
-              <i class="fas fa-trash-can"></i>
-              <span>Đưa vào thùng rác</span>
-            </button>
+            @if (canMarkNotificationsRead()) {
+              <button type="button" class="btn-detail-secondary" (click)="toggleMarkRead(selectedNotification()!)">
+                <span>{{ selectedNotification()!.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc' }}</span>
+              </button>
+            }
+            @if (canDeleteNotifications()) {
+              <button type="button" class="btn-detail-delete" (click)="moveToTrash(selectedNotification()!)">
+                <i class="fas fa-trash-can" aria-hidden="true"></i>
+                <span>Đưa vào thùng rác</span>
+              </button>
+            }
           </div>
         </article>
       </div>
     }
 
-    <!-- ================================================================= -->
-    <!-- VIEW MODE: TRASH CAN (THÙNG RÁC - TỰ ĐỘNG XÓA VĨNH VIỄN SAU 30 NGÀY) -->
-    <!-- ================================================================= -->
+    <!-- =================================================================== -->
+    <!-- VIEW MODE: THÙNG RÁC THÔNG BÁO (30 NGÀY)                            -->
+    <!-- =================================================================== -->
     @if (viewMode() === 'trash') {
       <div class="ops-trash-view">
-        <!-- Trash Notice Banner -->
         <div class="trash-notice-banner">
           <div class="trash-banner-icon">
-            <i class="fas fa-trash-can-arrow-up"></i>
+            <i class="fas fa-trash-can-arrow-up" aria-hidden="true"></i>
           </div>
           <div class="trash-banner-text">
-            <h3>Thùng rác thông báo (Lưu trữ độc lập 30 ngày)</h3>
-            <p>
-              Các thông báo bạn xóa sẽ được lưu trữ an toàn trong <strong>30 ngày</strong> kể từ thời điểm xóa. 
-              Sau 30 ngày, hệ thống sẽ tự động dọn dẹp vĩnh viễn khỏi tài khoản của bạn mà không ảnh hưởng đến người nhận khác.
-            </p>
+            <h3>Thùng rác thông báo (Lưu trữ 30 ngày)</h3>
+            <p>Các thông báo đã xóa sẽ tự động dọn dẹp vĩnh viễn sau 30 ngày.</p>
           </div>
           <div class="trash-banner-actions">
-            @if (dashboard()?.notifications?.length) {
-              <button
-                type="button"
-                class="btn-trash-action btn-empty-trash"
-                (click)="emptyAllTrash()"
-                title="Xóa vĩnh viễn tất cả thông báo trong thùng rác"
-              >
-                <i class="fas fa-fire"></i>
+            @if (dashboard()?.notifications?.length && auth.hasPermission('notifications.delete_permanently')) {
+              <button type="button" class="btn-trash-action btn-empty-trash" (click)="emptyAllTrash()">
                 <span>Dọn sạch thùng rác</span>
               </button>
             }
-            <button
-              type="button"
-              class="btn-trash-action btn-purge-sync"
-              (click)="purgeExpiredTrash()"
-              title="Quét dọn các thông báo quá hạn 30 ngày ngay lập tức"
-            >
-              <i class="fas fa-clock-rotate-left"></i>
+            <button type="button" class="btn-trash-action btn-purge-sync" (click)="purgeExpiredTrash()">
               <span>Quét dọn 30 ngày</span>
             </button>
           </div>
         </div>
 
-        <!-- Trash Batch Action Toolbar -->
         @if (selectedNotificationIds().size > 0) {
           <div class="ops-bulk-toolbar trash-toolbar">
             <div class="bulk-select-all">
@@ -621,155 +1311,69 @@
                 id="selectAllTrash"
                 [checked]="isAllSelectedOnPage()"
                 (change)="toggleSelectAllOnPage()"
+                aria-label="Chọn tất cả thông báo trong thùng rác"
               />
-              <label for="selectAllTrash">Chọn tất cả trên trang này</label>
-            </div>
-            <div class="bulk-selected-count">
-              Đã chọn <strong>{{ selectedNotificationIds().size }}</strong> thông báo đã xóa
+              <label for="selectAllTrash">Chọn tất cả trang này</label>
             </div>
             <div class="bulk-actions-group">
-              <button
-                type="button"
-                class="btn-bulk btn-bulk-restore"
-                (click)="bulkRestoreFromTrash()"
-                title="Khôi phục các thông báo đã chọn về hộp thư đến"
-              >
-                <i class="fas fa-rotate-left"></i>
-                <span>Khôi phục đã chọn</span>
+              <button type="button" class="btn-bulk btn-bulk-restore" (click)="bulkRestoreFromTrash()">
+                Khôi phục đã chọn
               </button>
-
-              <button
-                type="button"
-                class="btn-bulk btn-bulk-permanent-delete"
-                (click)="bulkPermanentDelete()"
-                title="Xóa vĩnh viễn các thông báo đã chọn"
-              >
-                <i class="fas fa-trash-can"></i>
-                <span>Xóa vĩnh viễn đã chọn</span>
-              </button>
-
-              <button
-                type="button"
-                class="btn-bulk btn-bulk-clear"
-                (click)="clearSelection()"
-                title="Bỏ chọn"
-              >
-                <i class="fas fa-xmark"></i>
-                <span>Bỏ chọn</span>
-              </button>
+              @if (auth.hasPermission('notifications.delete_permanently')) {
+                <button type="button" class="btn-bulk btn-bulk-permanent-delete" (click)="bulkPermanentDelete()">
+                  Xóa vĩnh viễn đã chọn
+                </button>
+              }
+              <button type="button" class="btn-bulk btn-bulk-clear" (click)="clearSelection()">Bỏ chọn</button>
             </div>
           </div>
         }
 
-        <!-- Trash List -->
         <div class="feed-items-container">
-          @if (loading()) {
-            <div class="feed-state-box loading">
-              <i class="fas fa-circle-notch fa-spin"></i>
-              <span>Đang tải danh sách thùng rác...</span>
-            </div>
-          } @else if (!dashboard()?.notifications?.length) {
+          @if (!dashboard()?.notifications?.length) {
             <div class="feed-state-box empty">
-              <div class="empty-icon-circle"><i class="fas fa-trash-can"></i></div>
               <h3>Thùng rác trống</h3>
-              <p>Hiện tại bạn không có thông báo nào trong thùng rác.</p>
-              <button type="button" class="btn-reset-filters" (click)="switchViewMode('feed')">
-                <i class="fas fa-arrow-left"></i> Quay lại hộp thư đến
+              <button type="button" class="btn-reset-filters" (click)="switchViewMode('workspace')">
+                Quay lại trang chính
               </button>
             </div>
           } @else {
             <div class="notif-cards-list">
               @for (item of pagedTrashNotifications; track item.id) {
-                <article
-                  class="notif-card is-in-trash"
-                  [class.is-selected]="isSelected(item.id)"
-                >
-                  <!-- Card Selection Checkbox -->
+                <article class="notif-card is-in-trash" [class.is-selected]="isSelected(item.id)">
                   <div class="notif-card-checkbox" (click)="$event.stopPropagation()">
                     <input
                       type="checkbox"
                       [checked]="isSelected(item.id)"
                       (change)="toggleSelect(item.id, $event)"
-                      title="Chọn thông báo"
+                      [attr.aria-label]="'Chọn ' + item.title"
                     />
                   </div>
-
-                  <!-- Left: Icon -->
-                  <div class="notif-card-icon-col">
-                    <div class="icon-avatar" [class]="getCategoryMeta(item.category).badgeClass">
-                      <i [class]="getCategoryMeta(item.category).icon"></i>
-                    </div>
-                  </div>
-
-                  <!-- Center: Main details -->
                   <div class="notif-card-body">
                     <div class="notif-card-meta">
                       <span class="pill-category" [class]="getCategoryMeta(item.category).badgeClass">
                         {{ getCategoryMeta(item.category).label }}
                       </span>
-
-                      <!-- Countdown Expiry Badge -->
-                      <span
-                        class="pill-expiry"
-                        [class.danger]="(item.daysRemaining ?? 30) <= 3"
-                        [class.warning]="(item.daysRemaining ?? 30) > 3 && (item.daysRemaining ?? 30) <= 7"
-                        title="Thời hạn còn lại trước khi hệ thống xóa vĩnh viễn"
-                      >
-                        <i class="fas fa-clock"></i>
-                        <span>{{ item.humanExpiryLabel || ('Còn ' + item.daysRemaining + ' ngày') }}</span>
+                      <span class="pill-expiry">
+                        {{ item.humanExpiryLabel || ('Còn ' + item.daysRemaining + ' ngày') }}
                       </span>
-
-                      <time class="notif-timestamp trash-date" [title]="item.trashedAt">
-                        <i class="fas fa-calendar-xmark"></i> Đã xóa: {{ item.trashedAt }}
-                      </time>
                     </div>
-
                     <h2 class="notif-card-title">{{ item.title }}</h2>
                     <p class="notif-card-desc">{{ item.message }}</p>
-
-                    <!-- Meta Tags -->
-                    <div class="notif-card-tags">
-                      @if (item.actor.name) {
-                        <span class="tag-chip actor">
-                          <i class="fas fa-user-circle"></i>
-                          <span>Thực hiện: <strong>{{ item.actor.name }}</strong></span>
-                        </span>
-                      }
-                      @if (item.target.name) {
-                        <span class="tag-chip target">
-                          <i class="fas fa-bullseye"></i>
-                          <span>Đối tượng: <strong>{{ item.target.name }}</strong></span>
-                        </span>
-                      }
-                    </div>
                   </div>
-
-                  <!-- Right: Actions in Trash -->
                   <div class="notif-card-actions" (click)="$event.stopPropagation()">
-                    <button
-                      type="button"
-                      class="btn-card-action restore"
-                      (click)="restoreFromTrash(item, $event)"
-                      title="Khôi phục thông báo về hộp thư đến"
-                    >
-                      <i class="fas fa-rotate-left"></i>
-                      <span>Khôi phục</span>
+                    <button type="button" class="btn-card-action restore" (click)="restoreFromTrash(item, $event)">
+                      Khôi phục
                     </button>
-
-                    <button
-                      type="button"
-                      class="btn-card-action permanent-delete"
-                      (click)="permanentDelete(item, $event)"
-                      title="Xóa vĩnh viễn không thể khôi phục"
-                    >
-                      <i class="fas fa-trash-can"></i>
-                      <span>Xóa vĩnh viễn</span>
-                    </button>
+                    @if (auth.hasPermission('notifications.delete_permanently')) {
+                      <button type="button" class="btn-card-action permanent-delete" (click)="permanentDelete(item, $event)">
+                        Xóa vĩnh viễn
+                      </button>
+                    }
                   </div>
                 </article>
               }
             </div>
-
             <app-admin-pagination
               [currentPage]="trashPage"
               [pageSize]="pageSize"
@@ -783,196 +1387,34 @@
       </div>
     }
 
-    <!-- ================================================================= -->
-    <!-- VIEW MODE 3: TASKS WORKFLOW (FULL WIDTH)                         -->
-    <!-- ================================================================= -->
-    @if (viewMode() === 'tasks') {
-      <div class="ops-tasks-view">
-        <!-- Top Nav & Actions Bar -->
-        <div class="view-header-bar">
-          <div class="header-left">
-            <button type="button" class="btn-back-to-feed" (click)="backToFeed()">
-              <i class="fas fa-arrow-left"></i>
-              <span>Thông báo</span>
-            </button>
-            <div class="header-titles">
-              <h2>Quản lý công việc & Phân công</h2>
-              <p>Theo dõi tiến độ, thời hạn hoàn thành và nhân viên chịu trách nhiệm</p>
-            </div>
-          </div>
-
-          <div class="header-right">
-            <div class="task-filter-pills">
-              <button
-                type="button"
-                class="filter-pill"
-                [class.active]="taskFilter === 'all'"
-                (click)="taskFilter = 'all'"
-              >
-                Tất cả ({{ dashboard()?.tasks?.length || 0 }})
-              </button>
-              <button
-                type="button"
-                class="filter-pill"
-                [class.active]="taskFilter === 'pending'"
-                (click)="taskFilter = 'pending'"
-              >
-                Đang chờ ({{ dashboard()?.stats?.pendingTasks || 0 }})
-              </button>
-              <button
-                type="button"
-                class="filter-pill overdue"
-                [class.active]="taskFilter === 'overdue'"
-                (click)="taskFilter = 'overdue'"
-              >
-                Quá hạn ({{ dashboard()?.stats?.overdueTasks || 0 }})
-              </button>
-            </div>
-
-            <button
-              type="button"
-              class="btn-add-task-primary"
-              (click)="openCreateTaskModal()"
-            >
-              <i class="fas fa-plus"></i>
-              <span>Giao việc mới</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Tasks Cards List -->
-        <div class="tasks-list-container">
-          @if (!filteredTasks.length) {
-            <div class="feed-state-box empty">
-              <div class="empty-icon-circle"><i class="fas fa-circle-check text-success"></i></div>
-              <h3>Tuyệt vời! Không có công việc nào tồn đọng</h3>
-              <p>Tất cả các nhiệm vụ đã được xử lý hoặc không có công việc nào theo bộ lọc này.</p>
-              @if (taskFilter !== 'all') {
-                <button type="button" class="btn-reset-filters" (click)="taskFilter = 'all'">
-                  Xem tất cả công việc
-                </button>
-              }
-            </div>
-          } @else {
-            <div class="tasks-grid">
-              @for (task of pagedTasks; track task.id) {
-                <div
-                  class="task-card"
-                  [class.is-overdue]="task.isOverdue"
-                  [class.is-completed]="task.status === 'hoan_thanh'"
-                >
-                  <div class="task-card-header">
-                    <button
-                      type="button"
-                      class="btn-task-checkbox"
-                      [class.checked]="task.status === 'hoan_thanh'"
-                      (click)="toggleTaskStatus(task, $event)"
-                      [title]="task.status === 'hoan_thanh' ? 'Mở lại công việc' : 'Đánh dấu đã hoàn thành'"
-                    >
-                      <i [class]="task.status === 'hoan_thanh' ? 'fas fa-square-check' : 'far fa-square'"></i>
-                    </button>
-
-                    <div class="task-title-group">
-                      <h3 class="task-title" [class.line-through]="task.status === 'hoan_thanh'">
-                        {{ task.title }}
-                      </h3>
-                      <p class="task-desc">{{ task.description }}</p>
-                    </div>
-
-                    <span class="task-status-pill" [class]="getTaskStatusMeta(task.status).badgeClass">
-                      {{ getTaskStatusMeta(task.status).label }}
-                    </span>
-                  </div>
-
-                  <div class="task-card-footer">
-                    <div class="task-meta-chips">
-                      <span
-                        class="chip-due"
-                        [class.overdue]="formatDueCountdown(task.dueAt).isOverdue"
-                      >
-                        <i class="far fa-clock"></i>
-                        <span>{{ formatDueCountdown(task.dueAt).text }}</span>
-                      </span>
-
-                      <span class="chip-staff">
-                        <i class="fas fa-user-tag"></i>
-                        <span>Phụ trách: <strong>{{ task.assignedToName }}</strong></span>
-                      </span>
-
-                      @if (task.targetName) {
-                        <span class="chip-target">
-                          <i class="fas fa-bullseye"></i>
-                          <span>{{ task.targetName }}</span>
-                        </span>
-                      }
-                    </div>
-
-                    <div class="task-actions-group">
-                      <button
-                        type="button"
-                        class="btn-reassign"
-                        (click)="openAssignModal('task', task.id, task.title, $event)"
-                        title="Đổi nhân viên phụ trách"
-                      >
-                        <i class="fas fa-user-pen"></i>
-                        <span>Đổi người</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              }
-            </div>
-
-            <app-admin-pagination
-              [currentPage]="tasksPage"
-              [pageSize]="pageSize"
-              [totalItems]="filteredTasks.length"
-              [disabled]="loading()"
-              itemLabel="công việc"
-              (pageChange)="onTasksPageChange($event)"
-            ></app-admin-pagination>
-          }
-        </div>
-      </div>
-    }
-
-    <!-- ================================================================= -->
-    <!-- VIEW MODE 4: PENDING PROFILES SPOTLIGHT (FULL WIDTH)             -->
-    <!-- ================================================================= -->
+    <!-- =================================================================== -->
+    <!-- VIEW MODE: PENDING PROFILES                                         -->
+    <!-- =================================================================== -->
     @if (viewMode() === 'pending_profiles') {
       <div class="ops-profiles-view">
-        <!-- Top Nav & Actions Bar -->
         <div class="view-header-bar">
           <div class="header-left">
-            <button type="button" class="btn-back-to-feed" (click)="backToFeed()">
-              <i class="fas fa-arrow-left"></i>
-              <span>Thông báo</span>
+            <button type="button" class="btn-back-to-feed" (click)="backToWorkspace()">
+              <i class="fas fa-arrow-left" aria-hidden="true"></i>
+              <span>Quay lại</span>
             </button>
             <div class="header-titles">
               <h2>Hồ sơ học viên chờ duyệt</h2>
-              <p>Danh sách học viên vừa nộp sơ yếu lý lịch, file Excel và PDF cần kiểm tra</p>
+              <p>Phân công cán bộ phụ trách kiểm tra và xử lý hồ sơ mới nộp</p>
             </div>
           </div>
-
           <div class="header-right">
-            <button
-              type="button"
-              class="btn-view-all-section"
-              (click)="navigateSection.emit({ section: 'students' })"
-            >
-              <span>Mở toàn bộ trang Hồ Sơ Học Viên</span>
-              <i class="fas fa-arrow-right"></i>
+            <button type="button" class="btn-view-all-section" (click)="navigateSection.emit({ section: 'students' })">
+              <span>Mở trang Hồ sơ học viên</span>
+              <i class="fas fa-arrow-right" aria-hidden="true"></i>
             </button>
           </div>
         </div>
 
-        <!-- Profiles List -->
         <div class="profiles-list-container">
           @if (!dashboard()?.pendingProfiles?.length) {
             <div class="feed-state-box empty">
-              <div class="empty-icon-circle"><i class="fas fa-circle-check text-success"></i></div>
               <h3>Không có hồ sơ nào đang chờ duyệt</h3>
-              <p>Tất cả sơ yếu lý lịch học viên đã được kiểm tra và xử lý xong.</p>
             </div>
           } @else {
             <div class="profiles-grid">
@@ -983,50 +1425,25 @@
                       <h3 class="student-name">{{ profile.fullName }}</h3>
                       <span class="student-code">{{ profile.studentCode }}</span>
                     </div>
-
-                    <span class="profile-time">
-                      <i class="far fa-clock"></i> {{ timeAgo(profile.createdAt) }}
-                    </span>
+                    <span class="profile-time">{{ timeAgo(profile.createdAt) }}</span>
                   </div>
-
                   <div class="profile-contact-line">
-                    <span><i class="fas fa-phone"></i> {{ profile.phone }}</span>
-                    <span><i class="fas fa-user-shield"></i> {{ profile.assignedStaffName || 'Chưa phân công' }}</span>
+                    <span><i class="fas fa-phone" aria-hidden="true"></i> {{ profile.phone }}</span>
+                    <span><i class="fas fa-user-shield" aria-hidden="true"></i> {{ profile.assignedStaffName || 'Chưa phân công' }}</span>
                   </div>
-
-                  <!-- File pills -->
-                  <div class="profile-files-line">
-                    @for (f of profile.files; track f.fileName) {
-                      <span class="file-pill" [class]="f.fileType">
-                        <i [class]="f.fileType === 'pdf' ? 'fas fa-file-pdf' : f.fileType === 'excel' ? 'fas fa-file-excel' : 'fas fa-file-image'"></i>
-                        <span>{{ f.fileType.toUpperCase() }} (v{{ f.version }})</span>
-                      </span>
-                    }
-                  </div>
-
                   <div class="profile-card-footer">
-                    <button
-                      type="button"
-                      class="btn-profile-assign"
-                      (click)="openAssignModal('student', profile.id, profile.fullName, $event)"
-                    >
-                      <i class="fas fa-user-plus"></i>
-                      <span>Phân công</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      class="btn-profile-check"
-                      (click)="navigateSection.emit({ section: 'students', id: profile.id })"
-                    >
-                      <i class="fas fa-eye"></i>
-                      <span>Kiểm tra hồ sơ</span>
+                    @if (auth.hasPermission('students.assign')) {
+                      <button type="button" class="btn-profile-assign" (click)="openAssignModal('student', profile.id, profile.fullName, $event)">
+                        Phân công
+                      </button>
+                    }
+                    <button type="button" class="btn-profile-check" (click)="navigateSection.emit({ section: 'students', id: profile.id })">
+                      Kiểm tra hồ sơ
                     </button>
                   </div>
                 </div>
               }
             </div>
-
             <app-admin-pagination
               [currentPage]="profilesPage"
               [pageSize]="pageSize"
@@ -1040,32 +1457,28 @@
       </div>
     }
 
-    <!-- ================================================================= -->
-    <!-- VIEW MODE 5: AUDIT ACTIVITY LOGS (FULL WIDTH)                    -->
-    <!-- ================================================================= -->
+    <!-- =================================================================== -->
+    <!-- VIEW MODE: AUDIT LOGS                                               -->
+    <!-- =================================================================== -->
     @if (viewMode() === 'audit_logs') {
       <div class="ops-audit-view">
-        <!-- Top Nav & Actions Bar -->
         <div class="view-header-bar">
           <div class="header-left">
-            <button type="button" class="btn-back-to-feed" (click)="backToFeed()">
-              <i class="fas fa-arrow-left"></i>
-              <span>Thông báo</span>
+            <button type="button" class="btn-back-to-feed" (click)="backToWorkspace()">
+              <i class="fas fa-arrow-left" aria-hidden="true"></i>
+              <span>Quay lại</span>
             </button>
             <div class="header-titles">
-              <h2>Lịch sử thay đổi & Kiểm toán</h2>
-              <p>Ghi nhận nhật ký cập nhật hồ sơ, đơn hàng và đối chiếu dữ liệu Before / After</p>
+              <h2>Nhật ký hoạt động hệ thống</h2>
+              <p>Ghi nhận lịch sử thay đổi công việc, hồ sơ, đơn hàng và nhân sự</p>
             </div>
           </div>
         </div>
 
-        <!-- Audit Timeline List -->
         <div class="audit-list-container">
           @if (!dashboard()?.activities?.length) {
             <div class="feed-state-box empty">
-              <div class="empty-icon-circle"><i class="fas fa-history"></i></div>
-              <h3>Chưa có nhật ký hoạt động nào</h3>
-              <p>Hệ thống sẽ tự động ghi nhận khi quản trị viên thực hiện chỉnh sửa dữ liệu.</p>
+              <h3>Chưa có nhật ký hoạt động</h3>
             </div>
           } @else {
             <div class="audit-timeline">
@@ -1074,36 +1487,24 @@
                   <div class="audit-card-top">
                     <div class="audit-action-group">
                       <strong class="act-action">{{ act.action }}</strong>
-                      <span class="act-target-chip">{{ act.targetName }}</span>
+                      @if (act.targetName) {
+                        <span class="act-target-chip">{{ act.targetName }}</span>
+                      }
                     </div>
-
-                    <time class="act-time">
-                      <i class="far fa-clock"></i> {{ timeAgo(act.createdAt) }} ({{ act.createdAt }})
-                    </time>
+                    <time class="act-time">{{ timeAgo(act.createdAt) }} ({{ act.createdAt }})</time>
                   </div>
-
                   <p class="act-details">{{ act.details }}</p>
-
                   <div class="audit-card-footer">
-                    <span class="act-actor-info">
-                      <i class="fas fa-user-pen"></i> Thực hiện bởi: <strong>{{ act.actorName }}</strong> ({{ act.actorRole }})
-                    </span>
-
+                    <span class="act-actor-info">Thực hiện: <strong>{{ act.actorName }}</strong></span>
                     @if (act.changes && act.changes.length > 0) {
-                      <button
-                        type="button"
-                        class="btn-view-diff"
-                        (click)="openDiffModal(act, $event)"
-                      >
-                        <i class="fas fa-code-compare"></i>
-                        <span>Xem đối chiếu Before / After ({{ act.changes.length }} trường)</span>
+                      <button type="button" class="btn-view-diff" (click)="openDiffModal(act, $event)">
+                        Xem chi tiết thay đổi ({{ act.changes.length }})
                       </button>
                     }
                   </div>
                 </div>
               }
             </div>
-
             <app-admin-pagination
               [currentPage]="activitiesPage"
               [pageSize]="pageSize"
@@ -1116,112 +1517,221 @@
         </div>
       </div>
     }
-
   </main>
 </div>
 
-<!-- ============================================================= -->
-<!-- MODAL 1: THÊM CÔNG VIỆC MỚI & PHÂN CÔNG                        -->
-<!-- ============================================================= -->
-@if (showCreateTaskModal) {
-  <div class="ops-modal-backdrop" (click)="closeCreateTaskModal()" role="presentation">
+<!-- ======================================================================= -->
+<!-- MODAL: TẠO & CHỈNH SỬA CÔNG VIỆC (ĐƠN GIẢN, LẤY NHÂN VIÊN TỪ CSDL)      -->
+<!-- ======================================================================= -->
+@if (showTaskFormModal) {
+  <div class="ops-modal-backdrop" (click)="closeTaskFormModal()" role="presentation">
     <div
       class="ops-modal-card"
       role="dialog"
       aria-modal="true"
-      aria-label="Tạo công việc và phân công"
+      [attr.aria-label]="editingTaskId ? 'Chỉnh sửa công việc' : 'Tạo công việc mới'"
       (click)="$event.stopPropagation()"
     >
       <div class="modal-header">
         <div class="modal-title-box">
-          <i class="fas fa-plus-circle text-primary"></i>
+          <i [class]="editingTaskId ? 'fas fa-pen-to-square' : 'fas fa-clipboard-list'" aria-hidden="true"></i>
           <div>
-            <h3>Giao việc mới cho nhân viên</h3>
-            <p>Hệ thống sẽ thông báo và theo dõi thời hạn hoàn thành công việc.</p>
+            <h3>{{ editingTaskId ? 'Chỉnh sửa công việc' : 'Tạo &amp; phân công công việc mới' }}</h3>
+            <p>Nhập nội dung công việc, chọn nhân viên thực hiện từ hệ thống và thời gian áp dụng.</p>
           </div>
         </div>
-        <button type="button" class="btn-close-modal" (click)="closeCreateTaskModal()">
-          <i class="fas fa-xmark"></i>
+        <button type="button" class="btn-close-modal" (click)="closeTaskFormModal()" title="Đóng" aria-label="Đóng cửa sổ">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
 
-      <form (submit)="submitCreateTask()" class="modal-body">
-        <div class="form-group mb-3">
-          <label for="taskTitle">Tiêu đề công việc <span class="text-danger">*</span></label>
+      <form (ngSubmit)="submitTaskForm()" class="modal-body">
+        @if (taskFormError) {
+          <div class="form-error-banner" role="alert">
+            <i class="fas fa-circle-exclamation" aria-hidden="true"></i>
+            <span>{{ taskFormError }}</span>
+          </div>
+        }
+
+        <!-- 1. Nội dung công việc -->
+        <div class="form-group">
+          <label for="taskFormTitle">Nội dung công việc <span class="text-danger">*</span></label>
           <input
             type="text"
-            id="taskTitle"
+            id="taskFormTitle"
+            name="taskFormTitle"
             class="form-control"
-            placeholder="Ví dụ: Kiểm tra hồ sơ học viên Nguyễn Văn A..."
-            [(ngModel)]="newTask.title"
-            name="taskTitle"
+            placeholder="Ví dụ: Hoàn thiện danh sách phỏng vấn đơn cơ khí ngày 15/12..."
+            [(ngModel)]="taskForm.title"
             required
           />
         </div>
 
-        <div class="form-group mb-3">
-          <label for="taskDesc">Mô tả chi tiết nội dung cần xử lý</label>
+        <div class="form-group">
+          <label for="taskFormDesc">Mô tả chi tiết (không bắt buộc)</label>
           <textarea
-            id="taskDesc"
+            id="taskFormDesc"
+            name="taskFormDesc"
             class="form-control"
             rows="3"
-            placeholder="Ghi chú hướng dẫn cụ thể cho cán bộ phụ trách..."
-            [(ngModel)]="newTask.description"
-            name="taskDesc"
+            placeholder="Hướng dẫn cụ thể, lưu ý hoặc nội dung dài cần nhân viên nắm rõ..."
+            [(ngModel)]="taskForm.description"
           ></textarea>
         </div>
 
-        <div class="form-row-2 mb-3">
-          <div class="form-group">
-            <label for="taskCat">Phân loại công việc</label>
-            <select id="taskCat" class="form-select" [(ngModel)]="newTask.category" name="taskCat">
-              <option value="student_check">Kiểm tra hồ sơ học viên</option>
-              <option value="document_verify">Thẩm định tài liệu scan / PDF</option>
-              <option value="supplement_followup">Theo dõi bổ sung giấy tờ</option>
-              <option value="order_review">Kiểm tra đơn hàng tuyển dụng</option>
-              <option value="general">Công việc quản trị chung</option>
-            </select>
+        <!-- 2. Nhân viên thực hiện (Truy xuất trực tiếp từ CSDL Users) -->
+        <div class="form-group">
+          <div class="label-action-row">
+            <label>
+              Nhân viên thực hiện <span class="text-danger">*</span>
+              <span class="selected-count-hint">({{ taskForm.assignedUserIds.length }} đã chọn)</span>
+            </label>
+            <button
+              type="button"
+              class="btn-link-refresh"
+              (click)="refreshStaffFromServer()"
+              [disabled]="loadingStaff()"
+            >
+              <i [class]="loadingStaff() ? 'fas fa-spinner fa-spin' : 'fas fa-rotate'" aria-hidden="true"></i>
+              <span>Tải lại danh sách nhân viên</span>
+            </button>
           </div>
 
-          <div class="form-group">
-            <label for="taskPrio">Mức độ ưu tiên</label>
-            <select id="taskPrio" class="form-select" [(ngModel)]="newTask.priority" name="taskPrio">
-              <option value="high">🔴 Khẩn cấp (Xử lý trong 24h)</option>
-              <option value="medium">🟠 Quan trọng (Trong 2 - 3 ngày)</option>
-              <option value="low">🔵 Tiêu chuẩn</option>
-            </select>
-          </div>
+          @if (staffLoadError()) {
+            <div class="staff-error-box">
+              <span>{{ staffLoadError() }}</span>
+            </div>
+          } @else {
+            <div class="staff-picker-box">
+              <input
+                type="text"
+                class="staff-picker-search"
+                [(ngModel)]="staffPickerSearch"
+                name="staffPickerSearch"
+                placeholder="Tìm nhanh tên nhân viên hoặc phòng ban..."
+                aria-label="Tìm nhân viên trong danh sách"
+              />
+
+              @if (loadingStaff() && !modalStaffPickerList.length) {
+                <div class="staff-picker-loading">Đang đồng bộ danh sách nhân viên từ cơ sở dữ liệu...</div>
+              } @else if (!modalStaffPickerList.length) {
+                <div class="staff-picker-empty">Không tìm thấy nhân viên phù hợp.</div>
+              } @else {
+                <div class="staff-checkbox-list">
+                  @for (st of modalStaffPickerList; track st.id) {
+                    <label
+                      class="staff-checkbox-item"
+                      [class.checked]="st.isSelected"
+                      [class.disabled]="!canAssignTasks() || (!st.isActive && !st.isSelected)"
+                    >
+                      <input
+                        type="checkbox"
+                        [checked]="st.isSelected"
+                        [disabled]="!canAssignTasks()"
+                        (change)="toggleStaffInForm(st.id)"
+                      />
+                      <span class="staff-avatar sm">{{ getStaffInitials(st.name) }}</span>
+                      <span class="staff-info">
+                        <strong>{{ st.name }}</strong>
+                        <small>
+                          {{ st.role }}{{ st.department ? ' · ' + st.department : '' }}
+                          @if (!st.isActive) {
+                            <span class="locked-flag"> (Tài khoản ngừng hoạt động)</span>
+                          }
+                        </small>
+                      </span>
+                    </label>
+                  }
+                </div>
+              }
+            </div>
+          }
         </div>
 
-        <div class="form-row-2 mb-3">
+        <!-- 3. Thời gian thực hiện (Ngày hoặc Khoảng ngày/tuần) -->
+        <div class="form-group">
+          <div class="label-action-row">
+            <label>Thời gian thực hiện</label>
+            <div class="quick-date-presets">
+              <button type="button" class="btn-preset" (click)="applyQuickDateRange('today')">Hôm nay</button>
+              <button type="button" class="btn-preset" (click)="applyQuickDateRange('tomorrow')">Ngày mai</button>
+              <button type="button" class="btn-preset" (click)="applyQuickDateRange('this_week')">Tuần này</button>
+              <button type="button" class="btn-preset" (click)="applyQuickDateRange('next_week')">Tuần tới</button>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div>
+              <label for="taskStartDate" class="sub-field-label">Ngày bắt đầu <span class="text-danger">*</span></label>
+              <input
+                type="date"
+                id="taskStartDate"
+                name="taskStartDate"
+                class="form-control"
+                [(ngModel)]="taskForm.startDate"
+                required
+              />
+            </div>
+            <div>
+              <div class="label-action-row">
+                <label for="taskEndDate" class="sub-field-label">Ngày kết thúc (tùy chọn)</label>
+                @if (taskForm.endDate) {
+                  <button type="button" class="btn-clear-date" (click)="taskForm.endDate = ''">
+                    Làm trong 1 ngày
+                  </button>
+                }
+              </div>
+              <input
+                type="date"
+                id="taskEndDate"
+                name="taskEndDate"
+                class="form-control"
+                [min]="taskForm.startDate"
+                [(ngModel)]="taskForm.endDate"
+              />
+            </div>
+          </div>
+          <small class="field-help">Để trống Ngày kết thúc nếu công việc chỉ thực hiện trong ngày bắt đầu.</small>
+        </div>
+
+        <!-- 4. Trạng thái & Tiến độ -->
+        <div class="form-row-2">
           <div class="form-group">
-            <label for="taskStaff">Nhân viên phụ trách <span class="text-danger">*</span></label>
-            <select id="taskStaff" class="form-select" [(ngModel)]="newTask.assignedTo" name="taskStaff">
-              @for (st of dashboard()?.staff; track st.id) {
-                <option [value]="st.id">{{ st.name }} ({{ st.role }})</option>
-              }
+            <label for="taskFormStatus">Trạng thái công việc</label>
+            <select
+              id="taskFormStatus"
+              name="taskFormStatus"
+              class="form-select"
+              [ngModel]="taskForm.status"
+              (ngModelChange)="onTaskFormStatusChange($event)"
+            >
+              <option value="chua_thuc_hien">Chưa thực hiện</option>
+              <option value="dang_thuc_hien">Đang thực hiện</option>
+              <option value="hoan_thanh">Đã hoàn thành</option>
             </select>
           </div>
 
           <div class="form-group">
-            <label for="taskDue">Thời hạn hoàn thành (Deadline)</label>
+            <label for="taskFormProgress">Tiến độ ({{ taskForm.progressPercent }}%)</label>
             <input
-              type="datetime-local"
-              id="taskDue"
-              class="form-control"
-              [(ngModel)]="newTask.dueDate"
-              name="taskDue"
+              type="range"
+              id="taskFormProgress"
+              name="taskFormProgress"
+              min="0"
+              max="100"
+              step="5"
+              class="progress-range-input"
+              [ngModel]="taskForm.progressPercent"
+              (ngModelChange)="onTaskFormProgressChange($event)"
             />
           </div>
         </div>
 
         <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" (click)="closeCreateTaskModal()">
-            Hủy bỏ
-          </button>
+          <button type="button" class="btn btn-secondary" (click)="closeTaskFormModal()">Hủy bỏ</button>
           <button type="submit" class="btn btn-primary" [disabled]="submittingTask">
-            <i [class]="submittingTask ? 'fas fa-spinner fa-spin' : 'fas fa-paper-plane'"></i>
-            <span>Tạo & Giao việc</span>
+            <i [class]="submittingTask ? 'fas fa-spinner fa-spin' : 'fas fa-check'" aria-hidden="true"></i>
+            <span>{{ editingTaskId ? 'Lưu cập nhật' : 'Tạo công việc' }}</span>
           </button>
         </div>
       </form>
@@ -1229,185 +1739,141 @@
   </div>
 }
 
-<!-- ============================================================= -->
-<!-- MODAL 2: PHÂN CÔNG NHÂN SỰ CHO HỒ SƠ / CÔNG VIỆC               -->
-<!-- ============================================================= -->
+<!-- ======================================================================= -->
+<!-- MODAL: PHÂN CÔNG CÁN BỘ PHỤ TRÁCH HỒ SƠ (DÙNG DỮ LIỆU CSDL THẬT)        -->
+<!-- ======================================================================= -->
 @if (showAssignStaffModal) {
   <div class="ops-modal-backdrop" (click)="closeAssignModal()" role="presentation">
     <div
       class="ops-modal-card modal-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Phân công nhân sự"
+      aria-label="Phân công cán bộ phụ trách"
       (click)="$event.stopPropagation()"
     >
       <div class="modal-header">
         <div class="modal-title-box">
-          <i class="fas fa-user-plus text-primary"></i>
+          <i class="fas fa-user-plus" aria-hidden="true"></i>
           <div>
-            <h3>Phân công cán bộ phụ trách</h3>
+            <h3>Phân công nhân viên phụ trách</h3>
             <p>{{ selectedTargetForAssign?.name }}</p>
           </div>
         </div>
-        <button type="button" class="btn-close-modal" (click)="closeAssignModal()">
-          <i class="fas fa-xmark"></i>
+        <button type="button" class="btn-close-modal" (click)="closeAssignModal()" aria-label="Đóng">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
 
       <div class="modal-body">
-        <div class="form-group mb-3">
-          <label for="assignStaffSelect">Chọn nhân viên chịu trách nhiệm</label>
-          <select
-            id="assignStaffSelect"
-            class="form-select"
-            [(ngModel)]="selectedStaffIdForAssign"
-          >
-            @for (st of dashboard()?.staff; track st.id) {
-              <option [value]="st.id">{{ st.name }} - {{ st.role }} ({{ st.phone }})</option>
+        <div class="form-group">
+          <label for="assignStaffSelect">Chọn nhân viên đang hoạt động</label>
+          <select id="assignStaffSelect" class="form-select" [(ngModel)]="selectedStaffIdForAssign">
+            @for (st of activeStaffOptions; track st.id) {
+              <option [value]="st.id">{{ st.name }} — {{ st.role }}</option>
             }
           </select>
-        </div>
-
-        <div class="assignment-note-box">
-          <i class="fas fa-circle-info"></i>
-          <span>Khi phân công, hệ thống sẽ tự động cập nhật tên cán bộ phụ trách và tạo lời nhắc công việc tương ứng.</span>
         </div>
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" (click)="closeAssignModal()">
-          Hủy bỏ
-        </button>
+        <button type="button" class="btn btn-secondary" (click)="closeAssignModal()">Hủy bỏ</button>
         <button
           type="button"
           class="btn btn-primary"
           (click)="submitAssignStaff()"
-          [disabled]="submittingAssign"
+          [disabled]="submittingAssign || !selectedStaffIdForAssign"
         >
-          <i [class]="submittingAssign ? 'fas fa-spinner fa-spin' : 'fas fa-check'"></i>
-          <span>Xác nhận phân công</span>
+          <span>{{ submittingAssign ? 'Đang lưu...' : 'Xác nhận phân công' }}</span>
         </button>
       </div>
     </div>
   </div>
 }
 
-<!-- ============================================================= -->
-<!-- MODAL 3: SO SÁNH LỊCH SỬ THAY ĐỔI (TRƯỚC VÀ SAU CẬP NHẬT)       -->
-<!-- ============================================================= -->
+<!-- ======================================================================= -->
+<!-- MODAL: CHI TIẾT THAY ĐỔI BEFORE / AFTER                                 -->
+<!-- ======================================================================= -->
 @if (showDiffModal && selectedDiffLog) {
   <div class="ops-modal-backdrop" (click)="closeDiffModal()" role="presentation">
     <div
       class="ops-modal-card modal-lg"
       role="dialog"
       aria-modal="true"
-      aria-label="So sánh thay đổi trước và sau"
+      aria-label="Chi tiết thay đổi dữ liệu"
       (click)="$event.stopPropagation()"
     >
       <div class="modal-header">
         <div class="modal-title-box">
-          <i class="fas fa-code-compare text-primary"></i>
+          <i class="fas fa-code-compare" aria-hidden="true"></i>
           <div>
-            <h3>Chi tiết thay đổi dữ liệu (Trước và Sau)</h3>
-            <p>{{ selectedDiffLog.action }} - {{ selectedDiffLog.targetName }}</p>
+            <h3>Chi tiết thay đổi</h3>
+            <p>{{ selectedDiffLog.action }} — {{ selectedDiffLog.targetName }}</p>
           </div>
         </div>
-        <button type="button" class="btn-close-modal" (click)="closeDiffModal()">
-          <i class="fas fa-xmark"></i>
+        <button type="button" class="btn-close-modal" (click)="closeDiffModal()" aria-label="Đóng">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
-
       <div class="modal-body">
-        <div class="diff-meta-strip mb-3">
-          <span><i class="fas fa-user-circle"></i> Người thực hiện: <strong>{{ selectedDiffLog.actorName }}</strong></span>
-          <span><i class="far fa-clock"></i> Thời gian: <strong>{{ selectedDiffLog.createdAt }}</strong></span>
-        </div>
-
         <div class="diff-table-responsive">
           <table class="table-diff">
             <thead>
               <tr>
-                <th>Nội dung thông tin</th>
-                <th class="col-before">Giá trị ban đầu</th>
-                <th class="col-after">Giá trị mới cập nhật</th>
+                <th>Trường thông tin</th>
+                <th>Giá trị cũ</th>
+                <th>Giá trị mới</th>
               </tr>
             </thead>
             <tbody>
               @for (change of selectedDiffLog.changes; track change.field) {
                 <tr>
-                  <td class="field-name">
-                    <strong>{{ change.fieldLabel || change.field }}</strong>
-                    <small><code>{{ change.field }}</code></small>
-                  </td>
-                  <td class="val-before">
-                    <span class="diff-pill before">
-                      {{ change.before || '(Trống / Chưa có)' }}
-                    </span>
-                  </td>
-                  <td class="val-after">
-                    <span class="diff-pill after">
-                      {{ change.after || '(Đã xóa)' }}
-                    </span>
-                  </td>
+                  <td><strong>{{ change.fieldLabel || change.field }}</strong></td>
+                  <td>{{ change.before || '(Trống)' }}</td>
+                  <td>{{ change.after || '(Đã xóa)' }}</td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
       </div>
-
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" (click)="closeDiffModal()">
-          Đóng đối chiếu
-        </button>
+        <button type="button" class="btn btn-secondary" (click)="closeDiffModal()">Đóng</button>
       </div>
     </div>
   </div>
 }
 
-<!-- ============================================================= -->
-<!-- MODAL 4: XÁC NHẬN HÀNH ĐỘNG XÓA VĨNH VIỄN                     -->
-<!-- ============================================================= -->
+<!-- ======================================================================= -->
+<!-- MODAL: XÁC NHẬN XÓA                                                     -->
+<!-- ======================================================================= -->
 @if (showConfirmModal) {
   <div class="ops-modal-backdrop" (click)="closeConfirmModal()" role="presentation">
     <div
       class="ops-modal-card confirm-dialog-card"
       role="dialog"
       aria-modal="true"
-      aria-label="Xác nhận hành động"
+      aria-label="Xác nhận xóa"
       (click)="$event.stopPropagation()"
     >
       <div class="modal-header confirm-header" [class.danger]="confirmDanger">
         <div class="modal-title-box">
-          <i class="fas fa-triangle-exclamation text-danger"></i>
+          <i class="fas fa-triangle-exclamation text-danger" aria-hidden="true"></i>
           <div>
             <h3>{{ confirmTitle }}</h3>
-            <span>Thao tác xóa vĩnh viễn không thể khôi phục</span>
+            <span>Vui lòng kiểm tra kỹ trước khi xác nhận</span>
           </div>
         </div>
-        <button type="button" class="btn-close-modal" (click)="closeConfirmModal()">
-          <i class="fas fa-xmark"></i>
+        <button type="button" class="btn-close-modal" (click)="closeConfirmModal()" aria-label="Đóng">
+          <i class="fas fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
-
       <div class="modal-body confirm-body">
         <p class="confirm-text">{{ confirmMessage }}</p>
-        <div class="confirm-warning-alert">
-          <i class="fas fa-circle-exclamation"></i>
-          <span>Dữ liệu bị xóa vĩnh viễn sẽ bị loại bỏ khỏi hệ thống ngay lập tức và không có khả năng phục hồi.</span>
-        </div>
       </div>
-
       <div class="modal-footer confirm-footer">
-        <button type="button" class="btn btn-secondary" (click)="closeConfirmModal()">
-          Hủy bỏ
-        </button>
-        <button
-          type="button"
-          class="btn btn-danger btn-confirm-submit"
-          (click)="executeConfirmAction()"
-        >
-          <i class="fas fa-trash-can"></i>
+        <button type="button" class="btn btn-secondary" (click)="closeConfirmModal()">Hủy bỏ</button>
+        <button type="button" class="btn btn-danger btn-confirm-submit" (click)="executeConfirmAction()">
+          <i class="fas fa-trash-can" aria-hidden="true"></i>
           <span>{{ confirmBtnText }}</span>
         </button>
       </div>

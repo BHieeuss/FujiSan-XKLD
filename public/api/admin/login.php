@@ -108,6 +108,7 @@ try {
 
     admin_respond(200, [
         'authenticated' => true,
+        'userId' => $user['id'] ?? $user['username'],
         'username' => $user['username'],
         'fullName' => $user['fullName'],
         'email' => $user['email'],

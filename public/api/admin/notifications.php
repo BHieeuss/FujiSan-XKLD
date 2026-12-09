@@ -11,8 +11,14 @@ try {
     $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $action = trim((string) ($_GET['action'] ?? ''));
 
-    // Extract current user ID for user-scoped read/trash state
-    $currentUserId = (string) ($session['user']['id'] ?? $session['user']['username'] ?? 'admin');
+    // Xác thực & trích xuất thông tin người dùng thực từ hệ thống RBAC
+    $sessionUsername = (string) ($session['username'] ?? '');
+    $resolvedUser = admin_user_find_by_username($sessionUsername);
+    if ($resolvedUser === null && $sessionUsername === 'admin') {
+        $allUsersTemp = admin_users_list();
+        $resolvedUser = admin_ensure_super_admin_record($allUsersTemp);
+    }
+    $currentUserId = (string) ($resolvedUser['id'] ?? ($sessionUsername !== '' ? $sessionUsername : 'admin'));
 
     if ($method === 'GET') {
         admin_require_permission($session, 'notifications.view');
@@ -30,13 +36,22 @@ try {
         }
 
         if ($action === 'stats') {
-            admin_respond(200, ['stats' => admin_operations_stats($currentUserId)]);
+            $authUserForScope = admin_require_permission_with_fallbacks($session, 'tasks.view', ['tasks.manage', 'notifications.view']);
+            $scopedTasks = admin_tasks_filter_by_user_scope(admin_tasks_list(), $authUserForScope);
+            admin_respond(200, ['stats' => admin_operations_stats($currentUserId, $scopedTasks)]);
         }
 
         if ($action === 'tasks') {
-            $status = (string) ($_GET['status'] ?? 'all');
-            $assignedTo = (string) ($_GET['assignedTo'] ?? 'all');
-            $tasks = admin_tasks_list(['status' => $status, 'assignedTo' => $assignedTo]);
+            $authUserForTasks = admin_require_permission_with_fallbacks($session, 'tasks.view', ['tasks.manage', 'notifications.view']);
+            $tasks = admin_tasks_list([
+                'status' => (string) ($_GET['status'] ?? 'all'),
+                'assignedTo' => (string) ($_GET['assignedTo'] ?? 'all'),
+                'viewScope' => (string) ($_GET['viewScope'] ?? 'all'),
+                'date' => (string) ($_GET['date'] ?? ''),
+                'weekStart' => (string) ($_GET['weekStart'] ?? ''),
+                'search' => (string) ($_GET['search'] ?? ''),
+            ]);
+            $tasks = admin_tasks_filter_by_user_scope($tasks, $authUserForTasks);
             admin_respond(200, ['tasks' => $tasks]);
         }
 
@@ -54,10 +69,11 @@ try {
         }
 
         if ($action === 'staff') {
-            admin_respond(200, ['staff' => admin_staff_list()]);
+            $onlyActive = filter_var($_GET['activeOnly'] ?? false, FILTER_VALIDATE_BOOL);
+            admin_respond(200, ['staff' => admin_staff_list($onlyActive)]);
         }
 
-        // Default: Full Operations Center view
+        // Default: Full Operations Center view (Phân công công việc ưu tiên + Thông báo hệ thống)
         $view = (string) ($_GET['view'] ?? 'inbox'); // 'inbox' | 'trash'
         if ($view === 'trash') {
             admin_require_permission($session, 'notifications.trash_view');
@@ -66,7 +82,7 @@ try {
         $tab = (string) ($_GET['tab'] ?? 'all');
         $priority = (string) ($_GET['priority'] ?? 'all');
         $search = (string) ($_GET['search'] ?? '');
-        $limit = max(1, min(100, (int) ($_GET['limit'] ?? 10)));
+        $limit = max(1, min(100, (int) ($_GET['limit'] ?? 20)));
         $offset = max(0, (int) ($_GET['offset'] ?? 0));
 
         $notificationsResult = admin_notifications_list($currentUserId, [
@@ -78,10 +94,19 @@ try {
             'offset' => $offset,
         ]);
 
-        $stats = admin_operations_stats($currentUserId);
-        $tasks = admin_tasks_list(['status' => 'pending']);
-        $activities = admin_activity_logs_list(['limit' => 10]);
-        $staff = admin_staff_list();
+        $canViewTasks = admin_has_permission_with_fallbacks($session, 'tasks.view', ['tasks.manage', 'notifications.view']);
+        $scopedTasks = [];
+        if ($canViewTasks) {
+            $userWithCalc = $resolvedUser ?? ['username' => $sessionUsername, 'id' => $currentUserId];
+            $allTasks = admin_tasks_list(['status' => 'all']);
+            $scopedTasks = admin_tasks_filter_by_user_scope($allTasks, $userWithCalc);
+        }
+
+        $stats = admin_operations_stats($currentUserId, $scopedTasks);
+        $activities = admin_has_permission($session, 'notifications.view_logs')
+            ? admin_activity_logs_list(['limit' => 20])
+            : [];
+        $staff = admin_staff_list(false);
 
         $allProfiles = admin_student_profiles_list(['status' => 'all']);
         $pendingProfiles = array_values(array_filter(
@@ -96,7 +121,7 @@ try {
             'trashCount' => $notificationsResult['trashCount'],
             'view' => $view,
             'stats' => $stats,
-            'tasks' => $tasks,
+            'tasks' => $scopedTasks,
             'activities' => $activities,
             'staff' => $staff,
             'pendingProfiles' => array_slice($pendingProfiles, 0, 8),
@@ -270,16 +295,112 @@ try {
 
         // 9. Task Creation & Assignment
         if ($action === 'create-task') {
-            admin_require_permission($session, 'tasks.manage');
+            $authUser = admin_require_permission_with_fallbacks($session, 'tasks.create', ['tasks.manage']);
             $title = trim((string) ($payload['title'] ?? ''));
             if ($title === '') {
-                admin_respond(422, ['message' => 'Tiêu đề công việc không được để trống.']);
+                admin_respond(422, ['message' => 'Nội dung công việc không được để trống.']);
             }
-            $task = admin_task_create($payload);
+
+            // Kiểm tra quyền giao việc nếu gán cho nhân viên khác
+            $requestedAssignees = is_array($payload['assignedUserIds'] ?? null)
+                ? $payload['assignedUserIds']
+                : (!empty($payload['assignedTo']) ? [(string) $payload['assignedTo']] : []);
+            $assigningToOther = false;
+            foreach ($requestedAssignees as $uid) {
+                $resolvedUid = admin_staff_resolve_id((string) $uid);
+                if ($resolvedUid !== '' && $resolvedUid !== $currentUserId && strcasecmp((string) $uid, $sessionUsername) !== 0) {
+                    $assigningToOther = true;
+                    break;
+                }
+            }
+            if ($assigningToOther) {
+                admin_require_permission_with_fallbacks($session, 'tasks.assign', ['tasks.manage']);
+            }
+
+            try {
+                $task = admin_task_create($payload, $authUser);
+            } catch (InvalidArgumentException $validationErr) {
+                admin_respond(422, ['message' => $validationErr->getMessage()]);
+            }
+
+            $scopedTasks = admin_tasks_filter_by_user_scope(admin_tasks_list(), $authUser);
             admin_respond(201, [
                 'success' => true,
                 'task' => $task,
-                'message' => 'Đã thêm công việc thành công.',
+                'stats' => admin_operations_stats($currentUserId, $scopedTasks),
+                'message' => 'Đã tạo và phân công công việc thành công.',
+            ]);
+        }
+
+        // 10. Quick Progress & Status Update
+        if ($action === 'update-task-progress') {
+            $authUser = admin_require_permission_with_fallbacks($session, 'tasks.update_progress', ['tasks.manage']);
+            $id = trim((string) ($payload['id'] ?? ''));
+            if ($id === '') {
+                admin_respond(422, ['message' => 'Thiếu ID công việc cần cập nhật tiến độ.']);
+            }
+
+            $existing = admin_task_find($id);
+            if ($existing === null) {
+                admin_respond(404, ['message' => 'Không tìm thấy công việc.']);
+            }
+
+            $allowedTasks = admin_tasks_filter_by_user_scope([$existing], $authUser);
+            if (empty($allowedTasks)) {
+                admin_respond(403, ['message' => 'Bạn không có quyền cập nhật công việc không được giao cho mình.']);
+            }
+
+            $progressPayload = [];
+            if (array_key_exists('status', $payload)) {
+                $progressPayload['status'] = $payload['status'];
+            }
+            if (array_key_exists('progressPercent', $payload)) {
+                $progressPayload['progressPercent'] = $payload['progressPercent'];
+            }
+            if (array_key_exists('notes', $payload)) {
+                $progressPayload['notes'] = $payload['notes'];
+            }
+
+            try {
+                $task = admin_task_update($id, $progressPayload, $authUser);
+            } catch (InvalidArgumentException $validationErr) {
+                admin_respond(422, ['message' => $validationErr->getMessage()]);
+            }
+
+            $scopedTasks = admin_tasks_filter_by_user_scope(admin_tasks_list(), $authUser);
+            admin_respond(200, [
+                'success' => true,
+                'task' => $task,
+                'stats' => admin_operations_stats($currentUserId, $scopedTasks),
+                'message' => 'Đã cập nhật tiến độ công việc.',
+            ]);
+        }
+
+        // 11. Delete Task
+        if ($action === 'delete-task') {
+            $authUser = admin_require_permission_with_fallbacks($session, 'tasks.delete', ['tasks.manage']);
+            $id = trim((string) ($payload['id'] ?? ($_GET['id'] ?? '')));
+            if ($id === '') {
+                admin_respond(422, ['message' => 'Thiếu ID công việc cần xóa.']);
+            }
+
+            $existing = admin_task_find($id);
+            if ($existing === null) {
+                admin_respond(404, ['message' => 'Không tìm thấy công việc cần xóa.']);
+            }
+
+            $allowedTasks = admin_tasks_filter_by_user_scope([$existing], $authUser);
+            if (empty($allowedTasks)) {
+                admin_respond(403, ['message' => 'Bạn không có quyền xóa công việc ngoài phạm vi phụ trách.']);
+            }
+
+            admin_task_delete($id, $authUser);
+            $scopedTasks = admin_tasks_filter_by_user_scope(admin_tasks_list(), $authUser);
+            admin_respond(200, [
+                'success' => true,
+                'deletedId' => $id,
+                'stats' => admin_operations_stats($currentUserId, $scopedTasks),
+                'message' => 'Đã xóa công việc thành công.',
             ]);
         }
 
@@ -370,14 +491,15 @@ try {
             }
 
             if ($targetType === 'task') {
-                $task = admin_task_update($targetId, ['assignedTo' => $staffId]);
+                $assigneeIds = is_array($payload['assignedUserIds'] ?? null) ? $payload['assignedUserIds'] : [$staffId];
+                $task = admin_task_update($targetId, ['assignedUserIds' => $assigneeIds], $resolvedUser);
                 if ($task === null) {
                     admin_respond(404, ['message' => 'Không tìm thấy công việc.']);
                 }
                 admin_respond(200, [
                     'success' => true,
                     'task' => $task,
-                    'message' => 'Đã chuyển giao công việc cho ' . $staff['name'] . '.',
+                    'message' => 'Đã chuyển giao công việc cho ' . $task['assignedToName'] . '.',
                 ]);
             }
 
@@ -388,26 +510,84 @@ try {
     }
 
     if ($method === 'PUT') {
-        admin_require_permission($session, 'tasks.manage');
         $payload = admin_read_json();
         $id = trim((string) ($payload['id'] ?? ''));
         if ($id === '') {
             admin_respond(422, ['message' => 'Thiếu ID công việc.']);
         }
 
-        $task = admin_task_update($id, $payload);
-        if ($task === null) {
+        $existing = admin_task_find($id);
+        if ($existing === null) {
             admin_respond(404, ['message' => 'Không tìm thấy công việc.']);
         }
 
+        $hasFullEditFields = array_key_exists('title', $payload)
+            || array_key_exists('description', $payload)
+            || array_key_exists('startDate', $payload)
+            || array_key_exists('endDate', $payload)
+            || array_key_exists('dueAt', $payload);
+        $hasAssigneeChange = array_key_exists('assignedUserIds', $payload) || array_key_exists('assignedTo', $payload);
+
+        if ($hasFullEditFields) {
+            $authUser = admin_require_permission($session, 'tasks.manage');
+        } else {
+            $authUser = admin_require_permission_with_fallbacks($session, 'tasks.update_progress', ['tasks.manage']);
+        }
+
+        if ($hasAssigneeChange) {
+            admin_require_permission_with_fallbacks($session, 'tasks.assign', ['tasks.manage']);
+        }
+
+        $allowedTasks = admin_tasks_filter_by_user_scope([$existing], $authUser);
+        if (empty($allowedTasks)) {
+            admin_respond(403, ['message' => 'Bạn không có quyền chỉnh sửa công việc ngoài phạm vi phụ trách.']);
+        }
+
+        try {
+            $task = admin_task_update($id, $payload, $authUser);
+        } catch (InvalidArgumentException $validationErr) {
+            admin_respond(422, ['message' => $validationErr->getMessage()]);
+        }
+
+        $scopedTasks = admin_tasks_filter_by_user_scope(admin_tasks_list(), $authUser);
         admin_respond(200, [
             'success' => true,
             'task' => $task,
+            'stats' => admin_operations_stats($currentUserId, $scopedTasks),
             'message' => 'Cập nhật công việc thành công.',
         ]);
     }
 
     if ($method === 'DELETE') {
+        $scope = trim((string) ($_GET['scope'] ?? 'notification'));
+        if ($scope === 'task') {
+            $authUser = admin_require_permission_with_fallbacks($session, 'tasks.delete', ['tasks.manage']);
+            $taskId = trim((string) ($_GET['id'] ?? ''));
+            if ($taskId === '') {
+                $payload = admin_read_json();
+                $taskId = trim((string) ($payload['id'] ?? ''));
+            }
+            if ($taskId === '') {
+                admin_respond(422, ['message' => 'Thiếu ID công việc cần xóa.']);
+            }
+            $existing = admin_task_find($taskId);
+            if ($existing === null) {
+                admin_respond(404, ['message' => 'Không tìm thấy công việc cần xóa.']);
+            }
+            $allowedTasks = admin_tasks_filter_by_user_scope([$existing], $authUser);
+            if (empty($allowedTasks)) {
+                admin_respond(403, ['message' => 'Bạn không có quyền xóa công việc ngoài phạm vi phụ trách.']);
+            }
+            admin_task_delete($taskId, $authUser);
+            $scopedTasks = admin_tasks_filter_by_user_scope(admin_tasks_list(), $authUser);
+            admin_respond(200, [
+                'success' => true,
+                'deletedId' => $taskId,
+                'stats' => admin_operations_stats($currentUserId, $scopedTasks),
+                'message' => 'Đã xóa công việc thành công.',
+            ]);
+        }
+
         $id = trim((string) ($_GET['id'] ?? ''));
         if ($id === '') {
             $payload = admin_read_json();

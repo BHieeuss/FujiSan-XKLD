@@ -493,9 +493,27 @@ function admin_permission_registry(): array
             'isSensitive' => false,
         ],
         [
+            'key' => 'tasks.view',
+            'name' => 'Xem phân công công việc',
+            'description' => 'Xem bảng phân công công việc, lịch theo ngày/tuần và tiến độ thực hiện',
+            'module' => 'notifications',
+            'moduleName' => 'Điều hành & Thông báo',
+            'action' => 'view',
+            'isSensitive' => false,
+        ],
+        [
+            'key' => 'tasks.create',
+            'name' => 'Tạo công việc mới',
+            'description' => 'Khởi tạo nhiệm vụ công việc mới trong bảng phân công',
+            'module' => 'notifications',
+            'moduleName' => 'Điều hành & Thông báo',
+            'action' => 'create',
+            'isSensitive' => false,
+        ],
+        [
             'key' => 'tasks.manage',
             'name' => 'Quản lý danh sách nhiệm vụ',
-            'description' => 'Tạo, cập nhật trạng thái và tiến độ xử lý công việc',
+            'description' => 'Tạo, chỉnh sửa thông tin, thời gian và quản lý toàn bộ công việc',
             'module' => 'notifications',
             'moduleName' => 'Điều hành & Thông báo',
             'action' => 'manage',
@@ -504,11 +522,29 @@ function admin_permission_registry(): array
         [
             'key' => 'tasks.assign',
             'name' => 'Giao việc cho nhân viên',
-            'description' => 'Chỉ định cán bộ chịu trách nhiệm hoàn thành nhiệm vụ',
+            'description' => 'Chỉ định một hoặc nhiều nhân viên chịu trách nhiệm hoàn thành nhiệm vụ',
             'module' => 'notifications',
             'moduleName' => 'Điều hành & Thông báo',
             'action' => 'assign',
             'isSensitive' => false,
+        ],
+        [
+            'key' => 'tasks.update_progress',
+            'name' => 'Cập nhật tiến độ & hoàn thành việc',
+            'description' => 'Cập nhật phần trăm tiến độ và đánh dấu hoàn thành công việc',
+            'module' => 'notifications',
+            'moduleName' => 'Điều hành & Thông báo',
+            'action' => 'update',
+            'isSensitive' => false,
+        ],
+        [
+            'key' => 'tasks.delete',
+            'name' => 'Xóa công việc',
+            'description' => 'Xóa công việc khỏi bảng phân công điều hành',
+            'module' => 'notifications',
+            'moduleName' => 'Điều hành & Thông báo',
+            'action' => 'delete',
+            'isSensitive' => true,
         ],
 
         // MODULE: TIỆN ÍCH & POSTER
@@ -2186,6 +2222,106 @@ function admin_has_permission(array $session, string $permissionKey): bool
     }
 
     return in_array($permissionKey, $calc['effectivePermissions'] ?? [], true);
+}
+
+function admin_require_permission_with_fallbacks(array $session, string $primaryPermission, array $fallbackPermissions = []): array
+{
+    $username = (string) ($session['username'] ?? '');
+    if ($username === '') {
+        admin_respond(401, ['message' => 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.']);
+    }
+
+    $user = admin_user_find_by_username($username);
+    if ($user === null) {
+        if ($username === 'admin') {
+            $users = admin_users_list();
+            $user = admin_ensure_super_admin_record($users);
+        } else {
+            admin_destroy_session();
+            admin_respond(401, ['message' => 'Tài khoản không tồn tại. Vui lòng đăng nhập lại.']);
+        }
+    }
+
+    if (($user['status'] ?? 'active') !== 'active') {
+        admin_destroy_session();
+        admin_respond(403, ['message' => 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ Quản trị viên.']);
+    }
+
+    $calc = admin_user_effective_permissions($user);
+    if (!empty($calc['isSuperAdmin'])) {
+        $user['_effectiveCalc'] = $calc;
+        return $user;
+    }
+
+    // Kiểm tra DENY tường minh trên quyền chính trước tiên
+    if (in_array($primaryPermission, $calc['denyPermissions'] ?? [], true)) {
+        admin_respond(403, [
+            'message' => 'Tài khoản của bạn đã bị từ chối quyền thực hiện thao tác này (' . $primaryPermission . ').',
+            'requiredPermission' => $primaryPermission,
+        ]);
+    }
+
+    $effective = $calc['effectivePermissions'] ?? [];
+    if (in_array($primaryPermission, $effective, true)) {
+        $user['_effectiveCalc'] = $calc;
+        return $user;
+    }
+
+    foreach ($fallbackPermissions as $fallback) {
+        if (in_array($fallback, $effective, true)) {
+            $user['_effectiveCalc'] = $calc;
+            return $user;
+        }
+    }
+
+    admin_respond(403, [
+        'message' => 'Bạn không có quyền thực hiện thao tác này (' . $primaryPermission . ').',
+        'requiredPermission' => $primaryPermission,
+    ]);
+}
+
+function admin_has_permission_with_fallbacks(array $session, string $primaryPermission, array $fallbackPermissions = []): bool
+{
+    $username = (string) ($session['username'] ?? '');
+    if ($username === '') {
+        return false;
+    }
+
+    $user = admin_user_find_by_username($username);
+    if ($user === null) {
+        if ($username === 'admin') {
+            $users = admin_users_list();
+            $user = admin_ensure_super_admin_record($users);
+        } else {
+            return false;
+        }
+    }
+
+    if (($user['status'] ?? 'active') !== 'active') {
+        return false;
+    }
+
+    $calc = admin_user_effective_permissions($user);
+    if (!empty($calc['isSuperAdmin'])) {
+        return true;
+    }
+
+    if (in_array($primaryPermission, $calc['denyPermissions'] ?? [], true)) {
+        return false;
+    }
+
+    $effective = $calc['effectivePermissions'] ?? [];
+    if (in_array($primaryPermission, $effective, true)) {
+        return true;
+    }
+
+    foreach ($fallbackPermissions as $fallback) {
+        if (in_array($fallback, $effective, true)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 
