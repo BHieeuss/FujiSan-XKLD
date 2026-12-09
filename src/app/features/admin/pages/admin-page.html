@@ -1,10 +1,26 @@
 <div class="admin-shell">
   <header class="admin-topbar">
-    <div class="brand">
-      <img src="assets/images/logo.png" alt="VieJap" />
-      <div>
-        <strong>VieJap Quản Trị</strong>
-        <span>Hệ thống quản lý nội bộ</span>
+    <div class="topbar-brand-group">
+      <button
+        type="button"
+        class="btn-sidebar-toggle"
+        [class.is-collapsed]="isSidebarCollapsed"
+        [attr.aria-expanded]="!isSidebarCollapsed"
+        aria-controls="admin-sidebar-nav"
+        [title]="isSidebarCollapsed ? 'Hiển thị thanh menu trái' : 'Ẩn thanh menu sang trái'"
+        [attr.aria-label]="isSidebarCollapsed ? 'Hiển thị thanh menu trái' : 'Ẩn thanh menu sang trái'"
+        (click)="toggleSidebar()"
+      >
+        <i [class]="isSidebarCollapsed ? 'fas fa-bars' : 'fas fa-angles-left'"></i>
+        <span class="toggle-label">{{ isSidebarCollapsed ? 'Mở menu' : 'Ẩn menu' }}</span>
+      </button>
+
+      <div class="brand">
+        <img src="assets/images/logo.png" alt="VieJap" />
+        <div>
+          <strong>VieJap Quản Trị</strong>
+          <span>Hệ thống quản lý nội bộ</span>
+        </div>
       </div>
     </div>
 
@@ -23,12 +39,30 @@
     </div>
   </header>
 
-  <div class="admin-layout">
-    <aside class="admin-navigation" aria-label="Điều hướng quản trị">
-      <div class="nav-heading">
-        <span>Tổng Quan & Hoạt Động</span>
-        <strong>Điều Hành</strong>
-      </div>
+  <div class="admin-layout" [class.sidebar-collapsed]="isSidebarCollapsed">
+    <div class="admin-sidebar-slot">
+      <aside
+        id="admin-sidebar-nav"
+        class="admin-navigation"
+        aria-label="Điều hướng quản trị"
+        [attr.aria-hidden]="isSidebarCollapsed"
+        [attr.inert]="isSidebarCollapsed ? '' : null"
+      >
+        <div class="nav-heading nav-heading-top">
+          <div>
+            <span>Tổng Quan & Hoạt Động</span>
+            <strong>Điều Hành</strong>
+          </div>
+          <button
+            type="button"
+            class="btn-collapse-sidebar"
+            title="Ẩn thanh menu sang trái"
+            aria-label="Ẩn thanh menu sang trái"
+            (click)="setSidebarCollapsed(true)"
+          >
+            <i class="fas fa-angles-left"></i>
+          </button>
+        </div>
 
       @if (hasAccessToSection('operations')) {
         <button
@@ -177,7 +211,8 @@
         <i class="fas fa-clock"></i>
         <span>Phiên tự khóa sau 30 phút không hoạt động.</span>
       </div>
-    </aside>
+      </aside>
+    </div>
 
     <main id="admin-main-content" class="admin-content">
       @if (!hasAccessToSection(activeSection)) {

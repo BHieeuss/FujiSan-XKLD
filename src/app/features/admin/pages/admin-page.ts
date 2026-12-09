@@ -44,7 +44,10 @@ export class AdminPage implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly scrollNav = inject(ScrollNavigationService);
 
+  private readonly sidebarStorageKey = 'viejap_admin_sidebar_collapsed';
+
   activeSection: AdminSection = 'operations';
+  isSidebarCollapsed = this.readSidebarCollapsedState();
   unreadCount = signal<number>(0);
   studioOrderId?: string;
 
@@ -130,6 +133,27 @@ export class AdminPage implements OnInit, OnDestroy {
       this.unreadCount.set(res.unreadCount);
     } catch {
       // Ignore background errors
+    }
+  }
+
+  toggleSidebar(): void {
+    this.setSidebarCollapsed(!this.isSidebarCollapsed);
+  }
+
+  setSidebarCollapsed(collapsed: boolean): void {
+    this.isSidebarCollapsed = collapsed;
+    try {
+      window.localStorage?.setItem(this.sidebarStorageKey, collapsed ? 'true' : 'false');
+    } catch {
+      // Ignore storage access errors in restricted contexts
+    }
+  }
+
+  private readSidebarCollapsedState(): boolean {
+    try {
+      return window.localStorage?.getItem(this.sidebarStorageKey) === 'true';
+    } catch {
+      return false;
     }
   }
 
