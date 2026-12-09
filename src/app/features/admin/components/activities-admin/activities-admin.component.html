@@ -976,47 +976,21 @@
                 </div>
               </div>
 
-              <!-- TÙY CHỌN MÀU SẮC TIÊU ĐỀ & CHỮ -->
+              <!-- TÙY CHỌN MÀU CHỮ NỘI DUNG (TIÊU ĐỀ MẶC ĐỊNH MÀU ĐEN CHUẨN) -->
               <div class="color-config-card">
                 <div class="color-config-header">
                   <i class="fas fa-palette text-primary"></i>
                   <div>
-                    <h5 class="color-config-title">Tùy chỉnh màu sắc tiêu đề bìa & chữ nội dung</h5>
-                    <p class="color-config-desc">Chọn màu sắc tương phản cao với ảnh bìa để tiêu đề và chữ luôn sáng đẹp, sắc nét trên mọi thiết bị.</p>
+                    <h5 class="color-config-title">Màu chữ nội dung bài viết</h5>
+                    <p class="color-config-desc">Tiêu đề hoạt động mặc định hiển thị màu đen (#0F172A) trên nền sáng để đồng bộ với trang thực tế. Bạn có thể tùy chỉnh màu chữ cho đoạn tóm tắt và nội dung bài viết.</p>
                   </div>
                 </div>
 
                 <div class="color-config-grid">
-                  <!-- Title Color Picker -->
-                  <div class="color-picker-box">
-                    <label class="form-label d-flex align-items-center justify-content-between">
-                      <span><i class="fas fa-heading"></i> Màu tiêu đề bìa (Hero Title):</span>
-                      <button type="button" class="btn-reset-swatch" (click)="activityForm.titleColor = '#ffffff'" title="Đặt lại màu trắng mặc định">
-                        <i class="fas fa-rotate-left"></i> Về trắng
-                      </button>
-                    </label>
-                    <div class="color-input-combo">
-                      <input type="color" class="color-wheel-input" [(ngModel)]="activityForm.titleColor" />
-                      <input type="text" class="form-control form-control-sm color-hex-input" [(ngModel)]="activityForm.titleColor" placeholder="#ffffff" />
-                      <div class="color-palette-swatches">
-                        @for (preset of titleColorPresets; track preset.value) {
-                          <button
-                            type="button"
-                            class="palette-swatch-dot"
-                            [style.background]="preset.value"
-                            [class.active]="activityForm.titleColor === preset.value"
-                            [title]="preset.label + ' (' + preset.value + ')'"
-                            (click)="activityForm.titleColor = preset.value"
-                          ></button>
-                        }
-                      </div>
-                    </div>
-                  </div>
-
                   <!-- Text Color Picker -->
                   <div class="color-picker-box">
                     <label class="form-label d-flex align-items-center justify-content-between">
-                      <span><i class="fas fa-font"></i> Màu chữ nội dung (Lead & Body):</span>
+                      <span><i class="fas fa-font"></i> Màu chữ nội dung (Lead &amp; Body):</span>
                       <button type="button" class="btn-reset-swatch" (click)="activityForm.textColor = '#334155'" title="Đặt lại xám đậm mặc định">
                         <i class="fas fa-rotate-left"></i> Mặc định
                       </button>
@@ -1289,51 +1263,98 @@
           }
         </div>
 
-        <!-- RIGHT PANEL: Reactive Live Preview -->
+        <!-- RIGHT PANEL: Reactive Live Preview (Đồng bộ 100% giao diện trang chi tiết website) -->
         <div class="designer-preview-panel" [class.pane-hidden]="mobileDesignerPane !== 'preview'">
           <div class="preview-device-frame" [class.frame-mobile]="previewDevice === 'mobile'">
             <div class="preview-mock-screen">
-              <!-- Live Preview Header Banner -->
-              <div class="mock-cover-section">
-                <img
-                  [src]="getCoverImageUrl(activityForm.coverImage)"
-                  (error)="onImageError($event)"
-                  alt="Live Cover"
-                  class="mock-cover-img"
-                />
-                <div class="mock-cover-overlay">
-                  <div class="mock-badges">
-                    <span class="mock-cat-badge">
-                      <i class="fas fa-tag"></i> {{ activityForm.categoryName || activityForm.category }}
+              <!-- Breadcrumb bar giống trang thực tế -->
+              <div class="mock-top-nav">
+                <nav class="mock-breadcrumb" aria-label="Breadcrumb xem trước">
+                  <span>Trang chủ</span>
+                  <i class="fas fa-chevron-right separator"></i>
+                  <span>Góc hoạt động</span>
+                  <i class="fas fa-chevron-right separator"></i>
+                  <span class="active">{{ activityForm.categoryName || activityForm.category || 'Hoạt động' }}</span>
+                </nav>
+              </div>
+
+              <!-- Article Header nền trắng: Huy hiệu -> Tiêu đề đen -> Thanh Meta -->
+              <header class="mock-article-header">
+                <div class="mock-badge-row">
+                  <span class="mock-cat-badge">
+                    <i class="fas fa-tag"></i> {{ activityForm.categoryName || activityForm.category || 'Hoạt động' }}
+                  </span>
+                  @if (activityForm.hotBadge?.enabled) {
+                    <span class="mock-hot-badge">
+                      <i class="fas fa-fire"></i> HOT
                     </span>
-                    @if (activityForm.hotBadge?.enabled) {
-                      <span class="mock-hot-badge">
-                        <i class="fas fa-fire"></i> HOT
+                  }
+                  @if (activityForm.level === 'special') {
+                    <span class="mock-special-badge">
+                      <i class="fas fa-crown"></i> ĐẶC BIỆT
+                    </span>
+                  }
+                </div>
+
+                <h1 class="mock-article-title">{{ activityForm.title || 'Hoạt động chưa đặt tiêu đề' }}</h1>
+
+                <div class="mock-meta-bar">
+                  <div class="mock-meta-left">
+                    <span class="mock-meta-item">
+                      <i class="fas fa-calendar-day"></i> {{ activityForm.eventDate }}
+                    </span>
+                    @if (activityForm.location) {
+                      <span class="mock-meta-item">
+                        <i class="fas fa-map-marker-alt"></i> {{ activityForm.location }}
                       </span>
                     }
-                    @if (activityForm.level === 'special') {
-                      <span class="mock-special-badge">
-                        <i class="fas fa-crown"></i> ĐẶC BIỆT
+                    @if (activityForm.organizer) {
+                      <span class="mock-meta-item">
+                        <i class="fas fa-building"></i> {{ activityForm.organizer }}
                       </span>
                     }
+                    <span class="mock-meta-item">
+                      <i class="fas fa-eye"></i> {{ (activityForm.metrics?.viewCount || activityForm.viewCount || 0) | number }} lượt xem
+                    </span>
                   </div>
-                  <h1 class="mock-title" [style.color]="activityForm.titleColor || '#ffffff'">{{ activityForm.title || 'Tiêu đề hoạt động mẫu' }}</h1>
-                  <div class="mock-meta-strip">
-                    <span><i class="fas fa-calendar-alt"></i> {{ activityForm.eventDate }}</span>
-                    <span><i class="fas fa-map-marker-alt"></i> {{ activityForm.location }}</span>
-                    @if (activityForm.metric) {
-                      <span class="mock-metric-pill">
-                        <strong>{{ activityForm.metric }}</strong> {{ activityForm.metricLabel }}
-                      </span>
-                    }
+
+                  <div class="mock-meta-share" aria-hidden="true">
+                    <span class="share-label">Chia sẻ:</span>
+                    <span class="mock-share-icon"><i class="fab fa-facebook-f"></i></span>
+                    <span class="mock-share-icon"><span class="zalo-text">Zalo</span></span>
+                    <span class="mock-share-icon"><i class="fas fa-link"></i></span>
                   </div>
+                </div>
+              </header>
+
+              <!-- Cover Hero (16:9 bên dưới tiêu đề, không đè chữ) -->
+              <div class="mock-cover-hero">
+                <div class="mock-cover-frame">
+                  <img
+                    [src]="getCoverImageUrl(activityForm.coverImage)"
+                    (error)="onImageError($event)"
+                    [alt]="activityForm.title || 'Ảnh bìa hoạt động'"
+                    class="mock-cover-img"
+                  />
                 </div>
               </div>
 
               <!-- Live Preview Content Render -->
               <div class="mock-content-body" [style.color]="activityForm.textColor || '#334155'">
                 @if (activityForm.summary) {
-                  <p class="mock-lead" [style.color]="activityForm.textColor || '#334155'">{{ activityForm.summary }}</p>
+                  <div class="mock-lead" [style.color]="activityForm.textColor || '#0f172a'">
+                    <p>{{ activityForm.summary }}</p>
+                  </div>
+                }
+
+                @if (activityForm.metric) {
+                  <div class="mock-metric-banner">
+                    <div class="metric-big-num">{{ activityForm.metric }}</div>
+                    <div class="metric-big-text">
+                      <strong>{{ activityForm.metricLabel }}</strong>
+                      <p>Một trong những thành tựu nổi bật được ghi nhận qua hoạt động này.</p>
+                    </div>
+                  </div>
                 }
 
                 @for (block of activityForm.blocks; track block.id) {
@@ -1353,7 +1374,7 @@
                     <!-- Image -->
                     @if (block.type === 'image') {
                       <figure class="mock-figure">
-                        <img [src]="block.meta?.url || 'assets/images/logo.png'" alt="Ảnh bài viết" [alt]="block.content || 'Ảnh bài viết'" class="mock-img" />
+                        <img [src]="block.meta?.url || 'assets/images/logo.png'" [alt]="block.content || 'Ảnh bài viết'" class="mock-img" />
                         @if (block.content) {
                           <figcaption class="mock-caption">{{ block.content }}</figcaption>
                         }
@@ -1384,24 +1405,37 @@
                     <!-- Quote -->
                     @if (block.type === 'quote') {
                       <blockquote class="mock-quote" [style.color]="block.meta?.textColor || activityForm.textColor || null">
-                        <p>“{{ block.content }}”</p>
-                        <cite>— {{ block.meta?.author }} <small>({{ block.meta?.role }})</small></cite>
+                        <i class="fas fa-quote-left quote-icon"></i>
+                        <p class="quote-text">{{ block.content }}</p>
+                        @if (block.meta?.author) {
+                          <cite class="quote-author">
+                            <strong>{{ block.meta?.author }}</strong>
+                            @if (block.meta?.role) {
+                              <span> — {{ block.meta?.role }}</span>
+                            }
+                          </cite>
+                        }
                       </blockquote>
                     }
                     <!-- Callout -->
                     @if (block.type === 'callout') {
                       <div class="mock-callout" [ngClass]="'callout-' + (block.meta?.calloutType || 'info')">
-                        <i class="fas fa-info-circle callout-icon"></i>
+                        <i class="fas fa-circle-info callout-icon"></i>
                         <div class="callout-text">{{ block.content }}</div>
                       </div>
                     }
                     <!-- Event Info -->
                     @if (block.type === 'event_info') {
                       <div class="mock-event-card">
-                        <h4><i class="fas fa-calendar-day"></i> {{ block.content }}</h4>
+                        <div class="event-card-header">
+                          <i class="fas fa-calendar-check"></i>
+                          <h4>{{ block.content }}</h4>
+                        </div>
                         <div class="event-details">
-                          <div><strong>Thời gian:</strong> {{ block.meta?.eventDate || activityForm.eventDate }}</div>
-                          <div><strong>Địa điểm:</strong> {{ block.meta?.eventLocation || activityForm.location }}</div>
+                          <div><span class="label">Thời gian:</span> {{ block.meta?.eventDate || activityForm.eventDate }}</div>
+                          <div><span class="label">Địa điểm:</span> {{ block.meta?.eventLocation || activityForm.location }}</div>
+                          <div><span class="label">Thành phần:</span> {{ activityForm.participants || 'Cán bộ, giảng viên và học viên VieJap' }}</div>
+                          <div><span class="label">Chủ trì:</span> {{ activityForm.organizer || 'VieJap Education' }}</div>
                         </div>
                       </div>
                     }
@@ -1414,7 +1448,10 @@
                     <!-- Button -->
                     @if (block.type === 'button') {
                       <div class="mock-btn-wrapper">
-                        <span class="mock-cta-btn">{{ block.content }}</span>
+                        <span class="mock-cta-btn">
+                          {{ block.content }}
+                          <i class="fas fa-arrow-right"></i>
+                        </span>
                       </div>
                     }
                     <!-- Divider -->
@@ -1423,6 +1460,16 @@
                     }
                   }
                 }
+
+                <!-- Footer Tags giả lập giống trang thật -->
+                <footer class="mock-footer-meta">
+                  <div class="footer-tags">
+                    <span class="tags-label"><i class="fas fa-tags"></i> Từ khóa:</span>
+                    <span class="tag-pill">VieJap</span>
+                    <span class="tag-pill">{{ activityForm.categoryName || activityForm.category || 'Hoạt động' }}</span>
+                    <span class="tag-pill">Nhật Bản</span>
+                  </div>
+                </footer>
               </div>
             </div>
           </div>

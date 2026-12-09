@@ -270,9 +270,7 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
         meta: b.meta || {},
       }));
     }
-    if (!cloned.titleColor) {
-      cloned.titleColor = '#ffffff';
-    }
+    cloned.titleColor = '#0f172a';
     if (!cloned.textColor) {
       cloned.textColor = '#334155';
     }
@@ -372,16 +370,6 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
     }
     block.meta.textColor = color;
   }
-
-  readonly titleColorPresets = [
-    { label: 'Trắng tinh khôi', value: '#ffffff' },
-    { label: 'Vàng ánh kim', value: '#fbbf24' },
-    { label: 'Đỏ son / Ruby', value: '#ef4444' },
-    { label: 'Xanh băng / Cyan', value: '#38bdf8' },
-    { label: 'Xanh ngọc bích', value: '#34d399' },
-    { label: 'Xanh Navy hoàng gia', value: '#1e3a8a' },
-    { label: 'Đen than / Slate', value: '#0f172a' },
-  ];
 
   readonly textColorPresets = [
     { label: 'Xám đen chuẩn', value: '#334155' },
@@ -725,7 +713,7 @@ export class ActivitiesAdminComponent implements OnInit, OnDestroy {
       organizer: 'VieJap Education',
       participants: 'Tập thể học viên và cán bộ',
       summary: '',
-      titleColor: '#ffffff',
+      titleColor: '#0f172a',
       textColor: '#334155',
       metric: '100%',
       metricLabel: 'Hài lòng',

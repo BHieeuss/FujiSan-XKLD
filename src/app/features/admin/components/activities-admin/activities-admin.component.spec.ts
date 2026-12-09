@@ -136,4 +136,32 @@ describe('ActivitiesAdminComponent (Responsive & Designer Controls)', () => {
     expect(component.activeDesignerTab).toBe('meta');
     expect(component.mobileDesignerPane).toBe('editor');
   });
+
+  it('should default titleColor to black (#0f172a), omit title color picker, and mirror detail page header above cover hero', async () => {
+    const { fixture, component } = await setupComponent();
+
+    component.openCreate();
+    fixture.detectChanges();
+
+    expect(component.activityForm.titleColor).toBe('#0f172a');
+
+    component.activeDesignerTab = 'meta';
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.textContent).not.toContain('Màu tiêu đề bìa');
+    expect(compiled.querySelector('.mock-cover-overlay')).toBeNull();
+
+    const header = compiled.querySelector('.mock-article-header');
+    const titleEl = compiled.querySelector('.mock-article-title');
+    const coverHero = compiled.querySelector('.mock-cover-hero');
+    expect(header).toBeTruthy();
+    expect(titleEl).toBeTruthy();
+    expect(coverHero).toBeTruthy();
+
+    const mockScreenHtml = compiled.querySelector('.preview-mock-screen')?.innerHTML || '';
+    expect(mockScreenHtml.indexOf('mock-article-header')).toBeLessThan(
+      mockScreenHtml.indexOf('mock-cover-hero'),
+    );
+  });
 });
