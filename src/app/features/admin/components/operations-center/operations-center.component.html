@@ -146,59 +146,10 @@
         <!-- =============================================================== -->
         @if (canViewTasks()) {
           <section class="task-workspace-panel" aria-label="Khu vực phân công công việc">
-            <!-- Panel Header + Inline KPI Strip -->
+            <!-- Panel Header + Schedule View Switcher -->
             <div class="workspace-panel-header">
               <div class="panel-title-block">
                 <h2>Danh sách phân công công việc</h2>
-                <div class="task-kpi-strip" aria-label="Thống kê nhanh công việc">
-                  <button
-                    type="button"
-                    class="kpi-chip"
-                    [class.active]="taskQuickFilter === 'all'"
-                    (click)="setTaskQuickFilter('all')"
-                  >
-                    <span>Tất cả</span>
-                    <strong>{{ taskStatsSummary.total }}</strong>
-                  </button>
-                  <button
-                    type="button"
-                    class="kpi-chip"
-                    [class.active]="taskQuickFilter === 'today'"
-                    (click)="setTaskQuickFilter('today')"
-                  >
-                    <span>Hôm nay</span>
-                    <strong>{{ taskStatsSummary.today }}</strong>
-                  </button>
-                  <button
-                    type="button"
-                    class="kpi-chip"
-                    [class.active]="taskQuickFilter === 'incomplete'"
-                    (click)="setTaskQuickFilter('incomplete')"
-                  >
-                    <span>Chưa xong</span>
-                    <strong>{{ taskStatsSummary.incomplete }}</strong>
-                  </button>
-                  @if (taskStatsSummary.overdue > 0) {
-                    <button
-                      type="button"
-                      class="kpi-chip kpi-overdue"
-                      [class.active]="taskQuickFilter === 'overdue'"
-                      (click)="setTaskQuickFilter('overdue')"
-                    >
-                      <span>Quá hạn</span>
-                      <strong>{{ taskStatsSummary.overdue }}</strong>
-                    </button>
-                  }
-                  <button
-                    type="button"
-                    class="kpi-chip kpi-done"
-                    [class.active]="taskQuickFilter === 'hoan_thanh'"
-                    (click)="setTaskQuickFilter('hoan_thanh')"
-                  >
-                    <span>Hoàn thành</span>
-                    <strong>{{ taskStatsSummary.completed }}</strong>
-                  </button>
-                </div>
               </div>
 
               <!-- View Switcher: Bảng / Theo ngày / Theo tuần -->
@@ -239,16 +190,17 @@
               </div>
             </div>
 
-            <!-- Toolbar: Quick Filters + Staff Filter + Search -->
+            <!-- Unified Filter Toolbar: Status/Count Pills + Staff Filter + Search -->
             <div class="task-filter-toolbar">
-              <div class="quick-filter-pills">
+              <div class="quick-filter-pills" aria-label="Bộ lọc nhanh công việc">
                 <button
                   type="button"
                   class="q-pill"
                   [class.active]="taskQuickFilter === 'all'"
                   (click)="setTaskQuickFilter('all')"
                 >
-                  Tất cả
+                  <span>Tất cả</span>
+                  <span class="pill-count">{{ taskStatsSummary.total }}</span>
                 </button>
                 <button
                   type="button"
@@ -256,7 +208,8 @@
                   [class.active]="taskQuickFilter === 'today'"
                   (click)="setTaskQuickFilter('today')"
                 >
-                  Hôm nay
+                  <span>Hôm nay</span>
+                  <span class="pill-count">{{ taskStatsSummary.today }}</span>
                 </button>
                 <button
                   type="button"
@@ -264,7 +217,7 @@
                   [class.active]="taskQuickFilter === 'this_week'"
                   (click)="setTaskQuickFilter('this_week')"
                 >
-                  Tuần này
+                  <span>Tuần này</span>
                 </button>
                 <button
                   type="button"
@@ -272,15 +225,28 @@
                   [class.active]="taskQuickFilter === 'incomplete'"
                   (click)="setTaskQuickFilter('incomplete')"
                 >
-                  Chưa hoàn thành
+                  <span>Chưa xong</span>
+                  <span class="pill-count">{{ taskStatsSummary.incomplete }}</span>
                 </button>
+                @if (taskStatsSummary.overdue > 0) {
+                  <button
+                    type="button"
+                    class="q-pill overdue"
+                    [class.active]="taskQuickFilter === 'overdue'"
+                    (click)="setTaskQuickFilter('overdue')"
+                  >
+                    <span>Quá hạn</span>
+                    <span class="pill-count">{{ taskStatsSummary.overdue }}</span>
+                  </button>
+                }
                 <button
                   type="button"
-                  class="q-pill"
+                  class="q-pill done-pill"
                   [class.active]="taskQuickFilter === 'hoan_thanh'"
                   (click)="setTaskQuickFilter('hoan_thanh')"
                 >
-                  Đã hoàn thành
+                  <span>Hoàn thành</span>
+                  <span class="pill-count">{{ taskStatsSummary.completed }}</span>
                 </button>
               </div>
 
@@ -310,7 +276,7 @@
                     class="task-search-input"
                     [(ngModel)]="taskSearchQuery"
                     (ngModelChange)="onTaskFilterChange()"
-                    placeholder="Tìm nội dung hoặc tên nhân viên..."
+                    placeholder="Tìm nội dung, nhân viên..."
                     aria-label="Tìm kiếm công việc theo nội dung hoặc nhân viên"
                   />
                   @if (taskSearchQuery) {
@@ -364,14 +330,13 @@
                     </div>
                   </div>
                 } @else {
-                  <!-- Desktop Table -->
+                  <!-- Desktop Table (4 cột: Thời gian & Phụ trách | Nội dung | Tiến độ | Thao tác) -->
                   <div class="tasks-table-wrap desktop-tasks-view">
                     <table class="tasks-table" aria-label="Bảng phân công công việc">
                       <thead>
                         <tr>
+                          <th class="col-dates">Thời gian &amp; Phụ trách</th>
                           <th class="col-content">Nội dung công việc</th>
-                          <th class="col-assignees">Nhân viên thực hiện</th>
-                          <th class="col-dates">Thời gian</th>
                           <th class="col-progress">Tiến độ &amp; Trạng thái</th>
                           <th class="col-actions">Thao tác</th>
                         </tr>
@@ -383,7 +348,52 @@
                             [class.is-overdue]="isTaskOverdue(task)"
                             [class.is-completed]="task.status === 'hoan_thanh'"
                           >
-                            <!-- Cột 1: Nội dung -->
+                            <!-- Cột 1: Thời gian (lên đầu) + Nhân viên ở góc trên bên phải -->
+                            <td class="col-dates">
+                              <div class="task-date-cell">
+                                <div class="date-cell-head">
+                                  <span class="date-range-text">
+                                    <i class="far fa-calendar" aria-hidden="true"></i>
+                                    <span>{{ formatTaskDateRange(task) }}</span>
+                                  </span>
+
+                                  <div class="date-corner-assignees" [title]="getAssigneesTooltip(task.assignees)">
+                                    @for (a of task.assignees.slice(0, 2); track a.id) {
+                                      <span class="staff-chip corner-chip" [class.is-inactive]="!a.isActive || a.isMissing">
+                                        <span class="staff-avatar sm">{{ getStaffInitials(a.name) }}</span>
+                                        <span class="staff-name">{{ a.name }}</span>
+                                        @if (a.isMissing) {
+                                          <small class="staff-flag">(Đã xóa)</small>
+                                        } @else if (!a.isActive) {
+                                          <small class="staff-flag">(Khóa)</small>
+                                        }
+                                      </span>
+                                    }
+                                    @if (task.assignees.length > 2) {
+                                      <span class="staff-more-badge">+{{ task.assignees.length - 2 }}</span>
+                                    }
+                                    @if (!task.assignees.length) {
+                                      <span class="staff-chip corner-chip is-inactive">Chưa giao</span>
+                                    }
+                                  </div>
+                                </div>
+
+                                <div class="date-cell-badges">
+                                  @if (!task.endDate || task.endDate === task.startDate) {
+                                    <span class="date-sub-note">Trong ngày</span>
+                                  }
+                                  @if (isTaskOverdue(task)) {
+                                    <span class="overdue-tag">Quá hạn {{ getTaskOverdueDays(task) }} ngày</span>
+                                  } @else if (task.status === 'hoan_thanh' && task.completedAt) {
+                                    <span class="completed-at-note">
+                                      Xong {{ formatShortDate(task.completedAt) }}
+                                    </span>
+                                  }
+                                </div>
+                              </div>
+                            </td>
+
+                            <!-- Cột 2: Nội dung công việc -->
                             <td class="col-content">
                               <div class="task-content-cell">
                                 <button
@@ -417,50 +427,7 @@
                               </div>
                             </td>
 
-                            <!-- Cột 2: Nhân viên thực hiện (ID liên kết CSDL thực) -->
-                            <td class="col-assignees">
-                              <div class="assignees-list" [title]="getAssigneesTooltip(task.assignees)">
-                                @for (a of (task.assignees || []).slice(0, 2); track a.id) {
-                                  <span class="staff-chip" [class.is-inactive]="!a.isActive || a.isMissing">
-                                    <span class="staff-avatar">{{ getStaffInitials(a.name) }}</span>
-                                    <span class="staff-name">{{ a.name }}</span>
-                                    @if (a.isMissing) {
-                                      <small class="staff-flag">(Đã xóa)</small>
-                                    } @else if (!a.isActive) {
-                                      <small class="staff-flag">(Đã khóa)</small>
-                                    }
-                                  </span>
-                                }
-                                @if (task.assignees.length > 2) {
-                                  <span class="staff-more-badge">+{{ task.assignees.length - 2 }}</span>
-                                }
-                                @if (!task.assignees.length) {
-                                  <span class="staff-chip is-inactive">Chưa phân công</span>
-                                }
-                              </div>
-                            </td>
-
-                            <!-- Cột 3: Thời gian (Ngày bắt đầu -> kết thúc & quá hạn) -->
-                            <td class="col-dates">
-                              <div class="task-date-cell">
-                                <span class="date-range-text">
-                                  <i class="far fa-calendar" aria-hidden="true"></i>
-                                  <span>{{ formatTaskDateRange(task) }}</span>
-                                </span>
-                                @if (!task.endDate || task.endDate === task.startDate) {
-                                  <span class="date-sub-note">Trong ngày</span>
-                                }
-                                @if (isTaskOverdue(task)) {
-                                  <span class="overdue-tag">Quá hạn {{ getTaskOverdueDays(task) }} ngày</span>
-                                } @else if (task.status === 'hoan_thanh' && task.completedAt) {
-                                  <span class="completed-at-note">
-                                    Xong {{ formatShortDate(task.completedAt) }}
-                                  </span>
-                                }
-                              </div>
-                            </td>
-
-                            <!-- Cột 4: Tiến độ & Trạng thái (Cập nhật trực tiếp trên bảng) -->
+                            <!-- Cột 3: Tiến độ & Trạng thái -->
                             <td class="col-progress">
                               <div class="progress-status-cell">
                                 <div class="progress-top-row">
@@ -489,7 +456,7 @@
                                     class="progress-pct-btn"
                                     [disabled]="!canUpdateTaskProgress(task)"
                                     (click)="toggleInlineProgressEditor(task.id, $event)"
-                                    title="Bấm để cập nhật % tiến độ nhanh"
+                                    title="Bấm để chọn nhanh % tiến độ"
                                   >
                                     {{ task.progressPercent }}%
                                   </button>
@@ -499,7 +466,7 @@
                                   class="progress-track"
                                   [class.clickable]="canUpdateTaskProgress(task)"
                                   (click)="canUpdateTaskProgress(task) && toggleInlineProgressEditor(task.id, $event)"
-                                  title="Tiến độ hoàn thành"
+                                  title="Bấm để chỉnh tiến độ hoàn thành"
                                 >
                                   <div
                                     class="progress-fill"
@@ -526,7 +493,7 @@
                               </div>
                             </td>
 
-                            <!-- Cột 5: Thao tác -->
+                            <!-- Cột 4: Thao tác -->
                             <td class="col-actions">
                               <div class="task-row-actions">
                                 @if (canManageTaskDetails() || canAssignTasks()) {
@@ -560,7 +527,7 @@
                     </table>
                   </div>
 
-                  <!-- Mobile Cards View <= 960px -->
+                  <!-- Mobile Cards View <= 960px (Đồng bộ Thời gian đầu + Nhân viên góc trên phải) -->
                   <div class="mobile-tasks-list">
                     @for (task of pagedTasks; track task.id) {
                       <article
@@ -568,6 +535,36 @@
                         [class.is-overdue]="isTaskOverdue(task)"
                         [class.is-completed]="task.status === 'hoan_thanh'"
                       >
+                        <div class="date-cell-head">
+                          <span class="date-range-text">
+                            <i class="far fa-calendar" aria-hidden="true"></i>
+                            <span>{{ formatTaskDateRange(task) }}</span>
+                          </span>
+                          <div class="date-corner-assignees">
+                            @for (a of task.assignees.slice(0, 2); track a.id) {
+                              <span class="staff-chip corner-chip" [class.is-inactive]="!a.isActive || a.isMissing">
+                                <span class="staff-avatar sm">{{ getStaffInitials(a.name) }}</span>
+                                <span class="staff-name">{{ a.name }}</span>
+                                @if (!a.isActive || a.isMissing) {
+                                  <small class="staff-flag">({{ a.isMissing ? 'Đã xóa' : 'Khóa' }})</small>
+                                }
+                              </span>
+                            }
+                            @if (task.assignees.length > 2) {
+                              <span class="staff-more-badge">+{{ task.assignees.length - 2 }}</span>
+                            }
+                            @if (!task.assignees.length) {
+                              <span class="staff-chip corner-chip is-inactive">Chưa giao</span>
+                            }
+                          </div>
+                        </div>
+
+                        @if (isTaskOverdue(task)) {
+                          <div class="date-cell-badges">
+                            <span class="overdue-tag">Quá hạn {{ getTaskOverdueDays(task) }} ngày</span>
+                          </div>
+                        }
+
                         <div class="mobile-task-top">
                           <button
                             type="button"
@@ -585,26 +582,6 @@
                             </h3>
                             @if (task.description) {
                               <p class="task-desc-text">{{ task.description }}</p>
-                            }
-                          </div>
-                        </div>
-
-                        <div class="mobile-task-meta">
-                          <div class="assignees-list">
-                            @for (a of task.assignees; track a.id) {
-                              <span class="staff-chip" [class.is-inactive]="!a.isActive || a.isMissing">
-                                <span class="staff-avatar">{{ getStaffInitials(a.name) }}</span>
-                                <span class="staff-name">{{ a.name }}</span>
-                                @if (!a.isActive || a.isMissing) {
-                                  <small class="staff-flag">({{ a.isMissing ? 'Đã xóa' : 'Đã khóa' }})</small>
-                                }
-                              </span>
-                            }
-                          </div>
-                          <div class="mobile-date-line">
-                            <span><i class="far fa-calendar" aria-hidden="true"></i> {{ formatTaskDateRange(task) }}</span>
-                            @if (isTaskOverdue(task)) {
-                              <span class="overdue-tag">Quá hạn {{ getTaskOverdueDays(task) }} ngày</span>
                             }
                           </div>
                         </div>

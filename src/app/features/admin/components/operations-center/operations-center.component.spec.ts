@@ -322,6 +322,18 @@ describe('OperationsCenterComponent', () => {
     // Verify task panel precedes compact notifications panel in document order
     const relation = taskPanel!.compareDocumentPosition(notifPanel!);
     expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Verify 4-column table puts Time first, drops standalone Assignees column, and places staff top-right of col-dates
+    const headers = Array.from(root.querySelectorAll('.tasks-table thead th')).map((th) =>
+      th.textContent?.trim()
+    );
+    expect(headers.length).toBe(4);
+    expect(headers[0]).toContain('Thời gian');
+    expect(headers[1]).toContain('Nội dung công việc');
+    expect(root.querySelector('.tasks-table th.col-assignees')).toBeNull();
+
+    const firstRowDateCell = root.querySelector('.tasks-table tbody tr.task-row td.col-dates');
+    expect(firstRowDateCell?.querySelector('.date-corner-assignees .staff-chip')).toBeTruthy();
   });
 
   it('should load real database staff dynamically and preserve inactive staff on existing tasks', async () => {
