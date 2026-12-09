@@ -128,108 +128,7 @@
 }
 
 /* ------------------------------------------------------------------------- */
-/* 2. STATS OVERVIEW GRID                                                    */
-/* ------------------------------------------------------------------------- */
-.stats-overview-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 1rem;
-}
-
-.stat-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.875rem;
-  padding: 1rem 1.15rem;
-  display: flex;
-  align-items: center;
-  gap: 0.95rem;
-  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.04);
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  user-select: none;
-
-  &:hover {
-    border-color: #cbd5e1;
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px -2px rgba(15, 23, 42, 0.08);
-  }
-
-  &.active {
-    border-color: #0284c7;
-    background: #f0f9ff;
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2), 0 4px 12px -2px rgba(2, 132, 199, 0.15);
-  }
-}
-
-.stat-icon-wrap {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.15rem;
-  flex-shrink: 0;
-}
-
-.stat-all {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-.stat-published {
-  background: #ecfdf5;
-  color: #059669;
-}
-
-.stat-draft {
-  background: #fef3c7;
-  color: #d97706;
-}
-
-.stat-featured {
-  background: #f3e8ff;
-  color: #7e22ce;
-}
-
-.stat-poster {
-  background: #e0f2fe;
-  color: #0284c7;
-}
-
-.stat-content {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.stat-label {
-  font-size: 0.775rem;
-  font-weight: 600;
-  color: #64748b;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-}
-
-.stat-number {
-  font-size: 1.45rem;
-  font-weight: 700;
-  color: #0f172a;
-  line-height: 1.2;
-}
-
-.stat-hint {
-  font-size: 0.75rem;
-  color: #94a3b8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ------------------------------------------------------------------------- */
-/* 3. TOOLBAR & FILTERS                                                      */
+/* 2. TOOLBAR & FILTERS                                                      */
 /* ------------------------------------------------------------------------- */
 .toolbar-panel {
   background: #ffffff;
@@ -2190,10 +2089,6 @@ tr:hover td.col-actions {
 /* 11. RESPONSIVENESS                                                        */
 /* ------------------------------------------------------------------------- */
 @media (max-width: 1200px) {
-  .stats-overview-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-
   .drawer-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -2212,10 +2107,6 @@ tr:hover td.col-actions {
   .header-actions {
     width: 100%;
     justify-content: flex-start;
-  }
-
-  .stats-overview-grid {
-    grid-template-columns: repeat(2, 1fr);
   }
 
   .toolbar-main-row {
@@ -2260,10 +2151,6 @@ tr:hover td.col-actions {
 }
 
 @media (max-width: 600px) {
-  .stats-overview-grid {
-    grid-template-columns: 1fr;
-  }
-
   .modal-dialog {
     margin: 0;
     max-height: 96vh;
