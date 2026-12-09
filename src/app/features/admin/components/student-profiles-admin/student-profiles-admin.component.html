@@ -118,7 +118,6 @@
       <table class="profiles-table">
         <thead>
           <tr>
-            <th>Mã HV</th>
             <th>Họ và tên</th>
             <th>Ngày sinh</th>
             <th>Số điện thoại</th>
@@ -131,15 +130,14 @@
         <tbody>
           <tr *ngFor="let p of profiles" (click)="selectProfile(p.id)" class="clickable-row">
             <td>
-              <strong class="student-code-badge">{{ p.studentCode }}</strong>
-              <div *ngIf="p.registrationCode" class="reg-code-sub" title="Mã đăng ký trực tuyến">
-                <i class="fas fa-ticket-simple text-primary"></i> <code>{{ p.registrationCode }}</code>
-              </div>
-            </td>
-            <td>
               <div class="student-name-cell">
                 <strong>{{ p.fullName }}</strong>
-                <small>CCCD: {{ p.idNumber }}</small>
+                <small>
+                  CCCD: {{ p.idNumber }}
+                  <span *ngIf="p.registrationCode" class="reg-code-inline" title="Mã đăng ký trực tuyến">
+                    · <i class="fas fa-ticket-simple text-primary"></i> <code>{{ p.registrationCode }}</code>
+                  </span>
+                </small>
               </div>
             </td>
             <td>{{ p.birthDate || '---' }}</td>
